@@ -1,0 +1,42 @@
+# Xへの自動投稿（PCを起動していなくても動く）。予定時刻は config.json の x.slots（日本時間）。
+# Settings > Secrets に X_CLIENT_ID / X_CLIENT_SECRET / X_TOKEN_KEY を登録するまでは何もしない。
+# 投稿のたびにトークンが更新されるので、暗号化した data/x_token.enc もコミットする。
+# 実際に投稿するのは config.json の x.enabled が true のときだけ。
+name: post-x
+on:
+  schedule:
+    - cron: "45 22 * * *"   # 07:45 JST（GitHubの都合で数分〜数十分遅れることがある）
+    - cron: "25 3 * * *"    # 12:25 JST
+    - cron: "35 11 * * *"   # 20:35 JST
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYS: ${{ secrets.X_TOKEN_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEYS == 'true'
+      - uses: actions/setup-python@v5
+        if: env.HAS_KEYS == 'true'
+        with:
+          python-version: "3.12"
+      - if: env.HAS_KEYS == 'true'
+        run: python post_x.py
+        env:
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_TOKEN_KEY: ${{ secrets.X_TOKEN_KEY }}
+      - if: env.HAS_KEYS == 'true'
+        run: |
+          git config user.name "kaidamecho"
+          git config user.email "368549291+kaidamecho@users.noreply.github.com"
+          git add data/posts data/x_token.enc
+          git commit -m "x post log $(date +%F)" || exit 0
+          git pull --rebase
+          git push

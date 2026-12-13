@@ -653,57 +653,62 @@ def _room_head(label: str, who: str) -> str:
     return head + who + "。"
 
 
+# 人が書いたような口調にする：説明しすぎない、宣言しない、「〜です。〜です。」を続けない
 X_DEAL_TEMPLATES = [
-    "{hook}\n\n{name}\n{price}（{why}）\n★{avg}／レビュー{rev}件\n\n{url}\n#PR #楽天市場",
-    "いま買うなら、これ。\n\n{name}\n→ {price}\n→ {why}\n→ レビュー{rev}件・★{avg}\n\n{url}\n#PR",
-    "{hook}\nまとめ買い派は要チェックです。\n\n・{name}\n・{price}（{why}）\n・★{avg}（{rev}件）\n\n{url}\n#PR #楽天",
+    "{name}、いま{price}になってました。{why}\nレビュー{rev}件で★{avg}。ストックが切れそうな人はどうぞ\n{url}\n#PR",
+    "これ値下がりしてました👀\n{name}\n{price}（{why}）\n★{avg}・レビュー{rev}件\n{url}\n#PR",
+    "{hook}\n{name}\n{price}／レビュー{rev}件・★{avg}\n{url}\n#PR",
 ]
-X_RANK_TEMPLATES = [
-    "{title}、今月の1位は\n「{name}」\n\nレビュー{rev}件・★{avg}。\n2位以下と「気になる点」も正直にまとめました👇\n{url}\n#PR",
-    "{title}で迷ったら。\n\n迷ったら → {name}\n理由 → レビュー{rev}件・★{avg}\n\n比較表はこちら👇\n{url}\n#PR",
+X_RANK_TEMPLATES = [   # リンク付き（下書き用）
+    "{title}、レビューの件数と評価で並べると1位は{name}でした。\n★{avg}でレビュー{rev}件。2位以下と気になる点も載せてます\n{url}\n#PR",
+    "{title}で迷ったら、まずは{name}。\nレビュー{rev}件で★{avg}なので、大きく外すことは少なそうです\n{url}\n#PR",
 ]
+X_RANK_NOLINK_TEMPLATES = [   # 自動投稿用（URLなしは投稿料金が安い）
+    "{title}、レビューの件数と評価で並べると1位は{name}でした。\n★{avg}でレビュー{rev}件。比較表はプロフィールのリンクからどうぞ📝\n#PR",
+    "{title}で迷ったら、まずは{name}。\nレビュー{rev}件で★{avg}なので、大きく外すことは少なそうです\n#PR",
+]
+
+
+def x_candidates(pages: list[NichePage], deals: list, site: dict, today: date) -> list[dict]:
+    """Xに出せる投稿の候補。has_link=True は値下がり（リンク付き）、False はランキング（リンクなし）。"""
+    base = site["base_url"].rstrip("/")
+    seed = today.toordinal()
+    out = []
+    for i, (n, r) in enumerate(deals[:3]):
+        it = r.item
+        why = "ここ30日でいちばん安いです" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}安いです"
+        hook = "ここ30日でいちばん安くなってました" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}下がってました"
+        tpl = X_DEAL_TEMPLATES[(seed + i) % len(X_DEAL_TEMPLATES)]
+        out.append({"kind": "deal", "has_link": True, "text": tpl.format(
+            hook=hook, name=short_name(it.name, 30), price=yen(it.price), why=why,
+            avg=f"{it.review_average:.2f}", rev=f"{it.review_count:,}", url=it.affiliate_url)})
+    season = [p for p in pages if p.ranked and _in_season(p, today.month)] or [p for p in pages if p.ranked]
+    for k in range(min(2, len(season))):
+        p = season[(seed + k) % len(season)]
+        top = p.ranked[0].item
+        kw = dict(title=p.niche["title"].replace("ランキング", "").strip(), name=short_name(top.name, 28),
+                  rev=f"{top.review_count:,}", avg=f"{top.review_average:.2f}",
+                  url=f"{base}/{p.niche['slug']}.html")
+        out.append({"kind": "rank", "has_link": False,
+                    "text": X_RANK_NOLINK_TEMPLATES[(seed + k) % len(X_RANK_NOLINK_TEMPLATES)].format(**kw)})
+        out.append({"kind": "rank_link", "has_link": True, "draft_only": True,
+                    "text": X_RANK_TEMPLATES[(seed + k) % len(X_RANK_TEMPLATES)].format(**kw)})
+    return out
 
 
 def sns_drafts(pages: list[NichePage], deals: list, site: dict, today: date) -> str:
-    """X/Threads と楽天ROOM の投稿下書き。自動投稿はせず、人が確認して時間を分けて投稿する前提。
-    PLAYBOOK.md の型：1行目で数字か損得、事実と根拠、リンク1本、#PR必須、型は日替わり、リンクなし投稿を混ぜる。"""
-    base = site["base_url"].rstrip("/")
+    """X と楽天ROOM の投稿下書き。Xは post_x.py が予定表（日付.json）に沿って自動投稿する。
+    楽天ROOMは公式の投稿手段がないため、この下書きを見て人が投稿する。"""
     seed = today.toordinal()
     month = today.month
     out = [f"# 投稿下書き {today.isoformat()}",
+           "# Xは自動投稿（予定は 日付.json）。ここに載っているXの文は確認用・手動投稿用",
            "# ルール：#PR は消さない／同じ文面の連投はしない／ROOMは朝・昼・夜に分けて投稿", ""]
 
-    # ---- X：リンク付き（値下がり） ----
-    out += ["■ X（リンク付き・1日2〜3件まで）", ""]
-    xs = []
-    for i, (n, r) in enumerate(deals[:3]):
-        it = r.item
-        why = "過去30日で最安" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}安い"
-        hook = "30日でいちばん安くなっています。" if r.is_lowest else f"平均より{r.drop_rate:.0%}下がっています。"
-        tpl = X_DEAL_TEMPLATES[(seed + i) % len(X_DEAL_TEMPLATES)]
-        xs.append(tpl.format(hook=hook, name=short_name(it.name, 34), price=yen(it.price), why=why,
-                             avg=f"{it.review_average:.2f}", rev=f"{it.review_count:,}", url=it.affiliate_url))
+    out += ["■ X（候補）", ""]
+    for c in x_candidates(pages, deals, site, today):
+        out += [c["text"], "-" * 20]
     season = [p for p in pages if p.ranked and _in_season(p, month)] or [p for p in pages if p.ranked]
-    if season:
-        p = season[seed % len(season)]
-        top = p.ranked[0].item
-        tpl = X_RANK_TEMPLATES[seed % len(X_RANK_TEMPLATES)]
-        xs.append(tpl.format(title=p.niche["title"], name=short_name(top.name, 30),
-                             rev=f"{top.review_count:,}", avg=f"{top.review_average:.2f}",
-                             url=f"{base}/{p.niche['slug']}.html"))
-    for x in xs:
-        out += [x, "-" * 20]
-
-    # ---- X：リンクなし（役立ち） ----
-    tips = [p for p in pages if p.niche.get("points")]
-    if tips:
-        p = tips[(seed + 1) % len(tips)]
-        pts = p.niche["points"]
-        nums = "①②③④⑤"
-        out += ["", "■ X（リンクなし・役立ち投稿。リンク投稿の間に挟む）", "",
-                f"{p.niche['title'].replace('ランキング', '')}で損しないコツ\n\n"
-                + "\n".join(f"{nums[i]} {t}" for i, t in enumerate(pts[:3]))
-                + "\n\n知らずに買うと地味に損します。保存推奨。", "-" * 20]
 
     # ---- 楽天ROOM ----
     out += ["", "■ 楽天ROOM（商品ページの「ROOMに投稿」から。1日5〜10件を時間を分けて）",
