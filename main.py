@@ -138,7 +138,7 @@ def main():
     if not pages:
         sys.exit("生成できるページがありませんでした。")
 
-    sb = SiteBuilder(cfg, out_dir, today)
+    sb = SiteBuilder(cfg, out_dir, today, demo=args.demo)
     for p in pages:
         sb.write(f"{p.niche['slug']}.html", sb.niche_page(p, pages))
     deals_html, deals = sb.deals_page(pages, float(build.get("price_drop_threshold", 0.10)))

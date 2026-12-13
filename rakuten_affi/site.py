@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from statistics import median
 
 from .api import Item
 from .scoring import bayes_rating, short_name
@@ -134,152 +135,9 @@ def analyze(ranked: list[RankedItem]) -> dict:
     return {"picks": picks, "who": who, "cons": cons}
 
 
-CSS = """
-:root{
-  --ink:#262626;--sub:#6b6b6b;--mute:#9a9a9a;--line:#e5e5e5;--line2:#f0f0f0;--bg2:#f7f7f7;
-  --accent:#d1401f;--rakuten:#bf0000;--good:#1a7f5a;--warn:#b26a00;
-  --gold:#d4a017;--silver:#9aa4ae;--bronze:#b87333;
-}
-*{box-sizing:border-box}
-body{margin:0;background:#fff;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Meiryo",sans-serif;font-size:15px;line-height:1.75;-webkit-font-smoothing:antialiased}
-a{color:inherit}
-img{display:block;max-width:100%}
-.num{font-variant-numeric:tabular-nums}
-.wrap{max-width:760px;margin:0 auto;padding:0 16px}
-
-.site-h{border-bottom:1px solid var(--line);background:#fff}
-.site-h .wrap{display:flex;align-items:center;height:56px;gap:12px}
-.logo{display:flex;align-items:center;gap:8px;text-decoration:none;font-weight:800;font-size:18px;letter-spacing:.06em;white-space:nowrap;flex:none}
-.logo-mark{width:26px;height:26px;border-radius:6px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700}
-.logo small{font-size:11px;color:var(--sub);font-weight:400;letter-spacing:0;margin-left:4px}
-.nav{margin-left:auto;display:flex;gap:16px;font-size:13px;white-space:nowrap}
-.nav a{text-decoration:none;color:var(--sub)}.nav a:hover{color:var(--ink)}
-
-.crumb{font-size:12px;color:var(--mute);margin:14px 0 0}.crumb a{text-decoration:none}.crumb a:hover{text-decoration:underline}
-h1{font-size:26px;line-height:1.45;font-weight:800;margin:10px 0 10px;letter-spacing:.01em}
-h2{font-size:21px;line-height:1.5;font-weight:800;margin:56px 0 16px;padding-top:14px;border-top:3px solid var(--ink)}
-h2 .eyebrow{display:block;font-size:12px;font-weight:700;color:var(--sub);margin-bottom:2px}
-h3{font-size:16px;line-height:1.55;font-weight:800;margin:0}
-p{margin:0 0 12px}
-.meta{font-size:12px;color:var(--sub)}
-.disclose{background:var(--bg2);font-size:12px;color:var(--sub);padding:10px 12px;border-radius:4px;margin:12px 0}
-.notice{font-size:13px;margin:12px 0 0;padding:8px 12px;border:1px solid #f2c9bd;background:#fff6f3;border-radius:4px;color:#8a2c14}
-.notice b{margin-right:6px}
-
-.answer{border:1px solid var(--line);border-left:4px solid var(--ink);padding:14px 16px;margin:16px 0;font-size:14px;line-height:1.8}
-.answer b.k{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
-
-.method{counter-reset:m;list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
-.method li{counter-increment:m;display:grid;grid-template-columns:28px 1fr;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
-.method li::before{content:counter(m);width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;margin-top:2px}
-.method li b{display:block}
-.method li span{font-size:13px;color:var(--sub)}
-
-.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.pick{padding:14px;display:flex;flex-direction:column;gap:8px;border-right:1px solid var(--line)}
-.pick:last-child{border-right:0}
-.pick .label{font-size:12px;font-weight:800;color:var(--accent)}
-.pick img{width:100%;aspect-ratio:1;object-fit:contain;background:#fff}
-.pick a.name{font-size:13px;font-weight:700;line-height:1.5;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.pick a.name:hover{text-decoration:underline}
-.pick .pr{font-weight:800;font-size:16px;margin-right:4px}
-.pick .btn{margin-top:auto}
-
-.btn{display:flex;align-items:center;justify-content:center;background:var(--rakuten);color:#fff;text-decoration:none;font-weight:700;font-size:13px;height:38px;border-radius:4px;padding:0 14px;white-space:nowrap}
-.btn:hover{opacity:.88}
-.btn.sm{height:30px;font-size:12px;padding:0 10px}
-
-.memo{display:grid;grid-template-columns:40px 1fr;gap:12px;margin:20px 0;padding:14px 16px;background:var(--bg2);border-radius:6px;font-size:14px}
-.memo .av{width:40px;height:40px;border-radius:50%;background:#fff;border:1px solid var(--line);display:grid;place-items:center;font-size:12px;font-weight:800}
-.memo b{display:block;font-size:12px;color:var(--sub)}
-
-.points{list-style:none;padding:0;margin:0}
-.points li{padding:14px 0;border-bottom:1px solid var(--line)}
-.points li b{display:block;font-size:15px;margin-bottom:2px}
-.points li b::before{content:"✓";color:var(--good);margin-right:8px}
-
-.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:6px;-webkit-overflow-scrolling:touch}
-table{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
-th{background:var(--bg2);font-size:11px;font-weight:700;color:var(--sub);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-td{padding:10px;border-bottom:1px solid var(--line2);vertical-align:middle}
-td.nw{white-space:nowrap}
-tr:last-child td{border-bottom:0}
-td img{width:48px;height:48px;object-fit:contain}
-td a.n{font-weight:700;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:220px}
-td a.n:hover{text-decoration:underline}
-td .score{font-weight:800;font-size:15px;color:var(--accent)}
-.rk{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;font-weight:800;background:#fff;color:var(--sub);border:1px solid var(--line)}
-.rk.r1{background:var(--gold);border-color:var(--gold);color:#fff}.rk.r2{background:var(--silver);border-color:var(--silver);color:#fff}.rk.r3{background:var(--bronze);border-color:var(--bronze);color:#fff}
-.stars{color:#f0a020;letter-spacing:-1px;font-size:12px}
-
-.item{border:1px solid var(--line);border-radius:6px;margin:16px 0;scroll-margin-top:16px}
-.item-h{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line2)}
-.item-h .rk{width:30px;height:30px;font-size:14px;border-radius:4px}
-.tags{display:flex;gap:6px;flex-wrap:wrap}
-.tag{font-size:11px;font-weight:700;padding:1px 8px;border-radius:3px;border:1px solid var(--line);color:var(--sub);background:#fff}
-.tag.good{border-color:#bfe3d4;color:var(--good);background:#f1faf6}
-.tag.hot{border-color:#f2c9bd;color:var(--accent);background:#fff6f3}
-.item-b{display:grid;grid-template-columns:180px 1fr;gap:20px;padding:16px}
-.item-b img{width:180px;height:180px;object-fit:contain}
-.item h3{margin-bottom:6px}
-.shop{font-size:12px;color:var(--mute)}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:13px;margin:10px 0}
-.kv dt{color:var(--sub)}.kv dd{margin:0;font-weight:700}
-.kv dd.p{font-size:20px;font-weight:800}
-.pc{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 16px 14px;font-size:13px}
-.pc b{display:block;font-size:12px;margin-bottom:2px}
-.pc ul{list-style:none;margin:0;padding:0}
-.pc li{padding-left:1.4em;text-indent:-1.4em;margin:2px 0}
-.pc .pro li::before{content:"○ ";color:var(--good);font-weight:800}
-.pc .con li::before{content:"△ ";color:var(--warn);font-weight:800}
-.item-f{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-top:1px solid var(--line2);background:#fcfcfc}
-.spark{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--sub);line-height:1.5}
-
-.faq{border-top:1px solid var(--line)}
-.faq details{border-bottom:1px solid var(--line)}
-.faq summary{cursor:pointer;list-style:none;padding:14px 32px 14px 0;font-weight:700;position:relative}
-.faq summary::-webkit-details-marker{display:none}
-.faq summary::before{content:"Q. ";color:var(--accent)}
-.faq summary::after{content:"＋";position:absolute;right:4px;color:var(--mute)}
-.faq details[open] summary::after{content:"－"}
-.faq details p{color:var(--sub);font-size:14px;padding:0 0 14px 1.6em}
-
-.log{font-size:13px;border-top:1px solid var(--line)}
-.log div{padding:8px 0;border-bottom:1px solid var(--line2)}
-.log time{color:var(--sub);margin-right:10px}
-
-.list{border-top:1px solid var(--line)}
-.row{display:grid;grid-template-columns:72px 1fr auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none}
-.row img{width:72px;height:72px;object-fit:contain;border:1px solid var(--line2);border-radius:4px}
-.row b{display:block;font-size:15px;line-height:1.5}
-.row small{display:block;font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:440px}
-.row .go{font-size:12px;color:var(--mute);white-space:nowrap}
-.row:hover b{text-decoration:underline}
-.row .off{font-weight:800;color:var(--good);font-size:14px;text-align:right}
-
-.lead{font-size:15px;color:var(--sub)}
-.hero{padding:28px 0 4px}
-.hero h1{font-size:28px}
-.facts{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--sub);margin-top:8px}
-.facts b{color:var(--ink);font-size:14px;margin-right:2px}
-
-.prose h2:first-of-type{margin-top:28px}
-
-.site-f{margin-top:72px;border-top:1px solid var(--line);padding:28px 0 40px;font-size:12px;color:var(--sub)}
-.site-f a{color:var(--sub)}
-.site-f .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
-
-@media(max-width:860px){.logo small{display:none}}
-@media(max-width:640px){
-  h1{font-size:22px}.hero h1{font-size:23px}h2{font-size:19px}
-  .picks{grid-template-columns:1fr}.pick{border-right:0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:88px 1fr;column-gap:12px}
-  .pick img{grid-row:1/6;width:88px}.pick:last-child{border-bottom:0}
-  .item-b{grid-template-columns:110px 1fr;gap:12px}.item-b img{width:110px;height:110px}
-  .pc{grid-template-columns:1fr}
-  .nav .hide-sp{display:none}
-  .row{grid-template-columns:60px 1fr}.row img{width:60px;height:60px}.row .go{display:none}
-}
-"""
+# Shared stylesheet and progressive enhancement are shipped with the generator.
+ASSETS = Path(__file__).resolve().parent
+PHOTO_ASSETS = ASSETS / "photos"
 
 
 def _upnum(p: float) -> str:
@@ -346,14 +204,16 @@ def jsonld(obj) -> str:
 
 
 class SiteBuilder:
-    def __init__(self, cfg: dict, out_dir: Path, today: date):
+    def __init__(self, cfg: dict, out_dir: Path, today: date, demo: bool = False):
         self.cfg = cfg
+        self.demo = demo
         self.site = cfg["site"]
         self.base = self.site["base_url"].rstrip("/")
         self.out = out_dir
         self.today = today
         self.now = datetime.combine(today, datetime.now().time())
         self.pages: list[str] = []
+        self.photo_credits = json.loads((PHOTO_ASSETS / 'credits.json').read_text(encoding='utf-8'))
 
     @property
     def dstr(self) -> str:
@@ -361,6 +221,15 @@ class SiteBuilder:
 
     def author_ld(self) -> dict:
         return {"@type": "Person", "name": self.site.get("author") or self.site["name"], "url": f"{self.base}/about.html"}
+
+    def category_photo(self, slug: str) -> str:
+        info = self.photo_credits.get(slug)
+        if not info:
+            return ''
+        return (f'<figure class="category-photo"><img src="images/{e(info["file"])}" alt="{e(info["alt"])}" '
+                'width="270" height="144" decoding="async">'
+                f'<figcaption>イメージ写真 <a href="{e(info["source"])}">{e(info["author"])}</a> ／ '
+                f'<a href="{e(info["license_url"])}">{e(info["license"])}</a><span class="sr-only">。{e(info["modification"])}</span></figcaption></figure>')
 
     # ---------- 共通レイアウト ----------
     def layout(self, title: str, body: str, desc: str = "", path: str = "", ld: list | None = None) -> str:
@@ -372,9 +241,18 @@ class SiteBuilder:
         md = path.replace(".html", ".md") if path and path not in ("about.html",) else ""
         alt = f'<link rel="alternate" type="text/markdown" href="{e(md)}">' if md else ""
         lds = "".join(jsonld(x) for x in (ld or []))
+        robots = '<meta name="robots" content="noindex,nofollow">' if self.demo else ''
+        comparison = '<section class="comparison-head">' in body
+        if comparison:
+            body = body.replace('<nav class="section-links"', notice + '<nav class="section-links"', 1)
+            notice = ''
+        elif self.demo and path in ('index.html', 'about.html'):
+            notice = '<p class="demo-note">デモ表示：架空の商品・価格・レビューを使用しています。</p>' + notice
+        nav_items = [('index.html', '商品比較一覧'), ('deals.html', '今日の値下がり'), ('about.html', 'このサイトについて')]
+        nav = ''.join(f'<a href="{rel}"' + (' aria-current="page"' if rel == path else '') + f'>{label}</a>' for rel, label in nav_items)
         return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">{robots}
 <title>{e(title)}｜{e(name)}</title>
 <meta name="description" content="{e(desc or self.site['description'])}">
 <link rel="canonical" href="{e(canonical)}">{alt}
@@ -384,11 +262,12 @@ class SiteBuilder:
 <link rel="stylesheet" href="style.css">
 {lds}
 </head><body>
+<a class="skip" href="#main">本文へ移動</a>
 <header class="site-h"><div class="wrap">
-<a class="logo" href="index.html"><span class="logo-mark">{e(mark)}</span>{e(name)}<small class="hide-sp">まとめ買い・ふるさと納税の比較</small></a>
-<nav class="nav"><a href="index.html" class="hide-sp">ランキング一覧</a><a href="deals.html">今日の値下がり</a><a href="about.html">このサイトについて</a></nav>
-</div></header>
-<main class="wrap">
+<a class="logo" href="index.html"><span class="logo-mark">{e(mark)}</span>{e(name)}<small>楽天市場の価格比較</small></a>
+<a class="header-note" href="about.html">データの出典・広告方針</a>
+</div><nav class="head-nav" aria-label="サイトメニュー"><div class="wrap">{nav}</div></nav></header>
+<main class="wrap" id="main">
 {notice}
 {body}
 </main>
@@ -406,9 +285,8 @@ class SiteBuilder:
             self.pages.append(rel)
 
     def disclose(self) -> str:
-        return (f'<div class="disclose">【PR】本ページは楽天アフィリエイトを利用しており、リンク経由の購入で運営者に報酬が発生します。'
-                f'ランキングは広告費ではなく、楽天市場の公開データ（レビュー件数・評価・価格）を一定のルールで集計して決めています。'
-                f'価格・在庫は{self.dstr}時点のものです。</div>')
+        demo = ('<div class="demo-note">デモ表示：商品・価格・レビューは架空。楽天へのリンクは検索結果に移動します。</div>' if self.demo else '')
+        return ('<p class="disclose"><strong>広告</strong>掲載リンクには広告が含まれ、購入により運営者に報酬が発生する場合があります。順位は広告費に左右されません。</p>' + demo)
 
     def answer_text(self, np: NichePage, an: dict) -> str:
         """LLM・検索エンジンがそのまま引用できる「答え」の文章。"""
@@ -432,69 +310,78 @@ class SiteBuilder:
 
         rows, cards = [], []
         has_unit = bool(np.unit_items)
+        unit_best = np.unit_items[0] if has_unit else None
+        cheapest = min(np.ranked, key=lambda r: r.item.price)
+        donation = "ふるさと納税" in n.get("category", "")
+        price_label = "寄附額" if donation else "価格"
+        cta = "楽天で検索" if self.demo else "楽天で確認"
+        rank_count = len(np.ranked)
+
+        def display_name(r):
+            raw_name = r.item.name
+            if self.demo and "サンプル商品" in raw_name:
+                return ("サンプル商品" + raw_name.split("サンプル商品", 1)[1]).replace(" 【送料無料】", "").strip()
+            return raw_name
+
+        def product_photo(r):
+            if self.demo or not r.item.image_url:
+                return '<span class="no-photo" aria-label="商品画像なし">画像<br>なし</span>'
+            return f'<img class="product-photo" src="{e(r.item.image_url)}" alt="" width="62" height="70" loading="lazy">'
+
+        def price_html(price):
+            return f'<span class="price-value num">{price:,}<span class="currency">円</span></span>'
+
         for i, r in enumerate(np.ranked, 1):
             it = r.item
-            tags = []
-            if r.is_lowest:
-                tags.append(("good", "過去30日最安"))
-            elif r.drop_rate >= 0.05:
-                tags.append(("good", f"平均より{r.drop_rate:.0%}安い"))
-            if it.point_rate > 1:
-                tags.append(("hot", f"ポイント{it.point_rate}倍"))
+            name = display_name(r)
+            signals = []
             if it.postage_free:
-                tags.append(("", "送料無料"))
-            tg = "".join(f'<span class="tag {c}">{e(x)}</span>' for c, x in tags)
-            nm = short_name(it.name)
-            rows.append(
-                f'<tr><td>{rk(i)}</td><td><img src="{e(it.image_url)}" alt="" loading="lazy"></td>'
-                f'<td><a class="n" href="#item{i}">{e(short_name(it.name, 40))}</a><span class="meta">{e(it.shop_name)}</span></td>'
-                f'<td><span class="score num">{r.score:.0f}</span></td>'
-                f'<td class="num nw"><b>{yen(it.price)}</b></td>'
-                + (f'<td class="num nw">{"約" + _upnum(r.unit.price) + "円" if r.unit else "－"}</td>' if has_unit else '') +
-                f'<td class="num nw">{stars(it.review_average)}<br>{it.review_average:.2f}<span class="meta">（{it.review_count:,}）</span></td>'
-                f'<td><a class="btn sm" href="{e(it.affiliate_url)}" {LINK_ATTR}>楽天で見る</a></td></tr>')
-            cards.append(f"""
-<article class="item" id="item{i}">
-  <div class="item-h">{rk(i)}<div class="tags">{tg}</div></div>
-  <div class="item-b">
-    <a href="{e(it.affiliate_url)}" {LINK_ATTR}><img src="{e(it.image_url)}" alt="{e(nm)}" loading="lazy"></a>
-    <div>
-      <h3>{e(nm)}</h3>
-      <div class="shop">{e(it.shop_name)}</div>
-      <dl class="kv">
-        <dt>価格</dt><dd class="p num">{yen(it.price)}</dd>
-        {f'<dt>{e(np.unit_label)}</dt><dd class="num">{e(utext(r, np).replace(np.unit_label + " ", "").replace(r.unit.label + " ", ""))}<span class="meta">（商品名の量から計算）</span></dd>' if r.unit else ''}
-        <dt>評価</dt><dd class="num">{stars(it.review_average)} {it.review_average:.2f}（{it.review_count:,}件）</dd>
-        <dt>スコア</dt><dd class="num">{r.score:.1f}</dd>
-      </dl>
-      {sparkline(r.history)}
-    </div>
-  </div>
-  <div class="pc">
-    <div class="pro"><b>こんな人におすすめ</b><ul>{''.join(f'<li>{e(x)}</li>' for x in an['who'][id(r)])}</ul></div>
-    <div class="con"><b>気になる点</b><ul>{''.join(f'<li>{e(x)}</li>' for x in an['cons'][id(r)])}</ul></div>
-  </div>
-  <div class="item-f"><span class="meta">{self.dstr}時点の価格</span><a class="btn" href="{e(it.affiliate_url)}" {LINK_ATTR}>楽天市場で詳細を見る</a></div>
-</article>""")
-
-        picks = "".join(f"""
-<div class="pick">
-  <span class="label">{e(label)}</span>
-  <a href="#item{pos[id(r)]}"><img src="{e(r.item.image_url)}" alt="" loading="lazy"></a>
-  <a class="name" href="#item{pos[id(r)]}">{e(short_name(r.item.name, 44))}</a>
-  <div><span class="pr num">{yen(r.item.price)}</span> <span class="meta">{stars(r.item.review_average)} {r.item.review_average:.2f}</span></div>
-  {f'<div class="meta">{e(utext(r, np, amount=False))}</div>' if r.unit else ''}
-  <a class="btn sm" href="{e(r.item.affiliate_url)}" {LINK_ATTR}>楽天市場で見る</a>
-</div>""" for label, r in an["picks"])
+                signals.append(("", "送料無料"))
+            else:
+                signals.append(("", "送料要確認"))
+            if r.is_lowest:
+                signals.append((" signal-low", "30日最安"))
+            elif r.drop_rate >= 0.05:
+                signals.append((" signal-low", f"30日平均より{r.drop_rate:.0%}安い"))
+            if it.point_rate > 1:
+                signals.append(("", f"ポイント{it.point_rate}倍"))
+            signal_markup = "".join(f'<span class="signal{cl}">{e(label)}</span>' for cl, label in signals)
+            unit_cell = ""
+            if has_unit:
+                unit_content = (f'<span class="unit-value num">約{_upnum(r.unit.price)}円</span>'
+                                f'<span class="unit-amount">{e(r.unit.amount_text())}</span>'
+                                + ('<span class="min-mark">単価最安</span>' if r is unit_best else '')) if r.unit else '<span class="muted">算出不可</span>'
+                unit_cell = f'<td class="unit-cell" role="cell"><span class="cell-label">{e(np.unit_label)}</span>{unit_content}</td>'
+            link_label = f'{name}（楽天市場の{"検索結果" if self.demo else "商品ページ"}・新しいタブ）'
+            action = f'<a class="btn" href="{e(it.affiliate_url)}" {LINK_ATTR} aria-label="{e(link_label)}">{cta}</a>'
+            marker = ('<span class="min-mark">掲載最安</span>' if r is cheapest else '')
+            rank_display = f'<span class="rank-number{" first" if i == 1 else ""}" aria-label="総合{i}位">{i}</span>'
+            rows.append(f'''
+<tr role="row" data-rank="{i}" data-price="{it.price}" data-unit="{r.unit.price if r.unit else ''}" data-rating="{it.review_average}" data-reviews="{it.review_count}">
+ <th scope="row" role="rowheader">{rank_display}</th>
+ <td class="product-cell" role="cell"><div class="product-main">{product_photo(r)}<div><a class="product-name" href="#item{i}">{e(name)}</a><span class="product-shop">{e(it.shop_name)}</span><div class="signals">{signal_markup}</div></div></div></td>
+ <td class="price-cell" role="cell"><span class="cell-label">{price_label}</span>{price_html(it.price)}{marker}</td>
+ {unit_cell}
+ <td class="review-cell" role="cell"><span class="review-value num"><span class="star" aria-hidden="true">★</span> <span class="sr-only">評価 </span>{it.review_average:.2f}</span><span class="review-count num">{it.review_count:,}件</span></td>
+ <td class="action-cell" role="cell">{action}</td>
+</tr>''')
+            # Keep the numerical detail and chart without inventing a product experience.
+            unit_detail = (f'<dt>{e(np.unit_label)}</dt><dd>{e(utext(r, np))}（商品名から算出）</dd>' if r.unit else '')
+            history = sparkline(r.history) or '<span class="meta">価格推移は記録が2日以上になってから掲載</span>'
+            cards.append(f'''
+<article class="item" id="item{i}" aria-labelledby="item{i}-title">
+ <h3 class="item-name" id="item{i}-title">{rank_display}<span>{e(name)}</span></h3>
+ <div class="item-overview">{history}{action}</div>
+ <details class="item-details"><summary>価格・評価・集計スコアの詳細</summary>
+   <dl class="kv"><dt>ショップ</dt><dd>{e(it.shop_name)}</dd><dt>{price_label}</dt><dd>{yen(it.price)}</dd>{unit_detail}<dt>評価</dt><dd>{it.review_average:.2f}（{it.review_count:,}件）</dd><dt>集計スコア</dt><dd>{r.score:.1f}</dd><dt>送料・ポイント</dt><dd>{e(' ／ '.join(v for _, v in signals))}</dd></dl>
+   <span class="note-title">データ上の確認事項</span><ul>{''.join(f'<li>{e(x)}</li>' for x in an['cons'][id(r)])}</ul>
+ </details>
+</article>''')
 
         author = self.site.get("author") or "運営者"
-        memo = (f'<div class="memo"><span class="av">{e(author[:2])}</span>'
-                f'<div><b>{e(author)}のひとこと</b>{e(n["comment"])}</div></div>') if n.get("comment") else ""
         pts = n.get("points", [])
-        points_html = ("<h2><span class=\"eyebrow\">買う前に</span>失敗しない選び方</h2><ol class=\"points\">"
-                       + "".join(f"<li><b>{e(p.split('：')[0] if '：' in p else p)}</b>"
-                                 f"{e(p.split('：', 1)[1]) if '：' in p else ''}</li>" for p in pts)
-                       + "</ol>") if pts else ""
+        points_html = ("<ul class=\"points\">" + "".join(f"<li>{e(p)}</li>" for p in pts) + "</ul>") if pts else ""
+        memo = f'<p class="memo">{e(n["comment"])}</p>' if n.get("comment") else ""
         ufaq = []
         if np.unit_items:
             b = np.unit_items[0]
@@ -505,65 +392,75 @@ class SiteBuilder:
                ["ランキングはどうやって決めている？",
                 f"楽天市場で「{n['keyword']}」を検索し、レビュー{n.get('min_reviews', 0)}件以上の商品を、レビュー件数（売れ筋度）・件数で補正した平均評価・送料無料・ポイント倍率で点数化しています。広告費で順位は変わりません。"],
                ["一番安く買うタイミングは？",
-                "楽天は「お買い物マラソン」「スーパーSALE」「5と0のつく日」にポイント倍率が上がります。急ぎでなければ合わせると実質価格が下がります。"]]
+                "楽天は「お買い物マラソン」「スーパーSALE」「5と0のつく日」にポイント倍率が上がる場合があります。最新の開催・適用条件は楽天市場で確認してください。"]]
         faq_html = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>" for q, a in faq)
         drops = sum(1 for r in np.ranked if r.is_lowest or r.drop_rate >= 0.05)
-        top = np.ranked[0]
         related = [q for q in pages if q is not np and q.niche["category"] == n["category"]]
         related += [q for q in pages if q is not np and q not in related]
         answer = self.answer_text(np, an)
         unit_html = ""
+        unit_link = ""
         if has_unit:
             urows = "".join(
-                f'<tr><td class="num">{k}</td><td><a class="n" href="#item{pos[id(r)]}">{e(short_name(r.item.name, 40))}</a></td>'
-                f'<td class="num nw"><b>約{_upnum(r.unit.price)}円</b></td><td class="num nw">{e(r.unit.amount_text())}</td>'
-                f'<td class="num nw">{yen(r.item.price)}</td><td class="num nw">{r.item.review_count:,}件</td></tr>'
+                f'<tr><th scope="row" class="num">{k}</th><td><a class="n" href="#item{pos[id(r)]}">{e(display_name(r))}</a></td>'
+                f'<td class="num">約{_upnum(r.unit.price)}円</td><td class="num">{e(r.unit.amount_text())}</td>'
+                f'<td class="num">{yen(r.item.price)}</td><td class="num">{r.item.review_count:,}件</td></tr>'
                 for k, r in enumerate(np.unit_items[:5], 1))
-            unit_html = (f'<h2><span class="eyebrow">単価で比べる</span>{e(np.unit_label)}が安い順</h2>'
-                         f'<p class="meta">商品名に書かれた量（長さ・容量・重さ・枚数）から計算しています。量が読み取れない商品は除いています。'
-                         f'正確な内容量は商品ページで確認してください。</p>'
-                         f'<div class="tbl"><table><thead><tr><th>順</th><th>商品</th><th>{e(np.unit_label)}</th><th>量</th><th>価格</th><th>レビュー</th></tr></thead>'
+            unit_html = (f'<h2 id="unit-ranking">{e(np.unit_label)}が安い順</h2>'
+                         f'<p class="meta">商品名から総量を推定した掲載商品の上位{min(5,len(np.unit_items))}件。内容量や仕様が異なる場合があるため、商品ページでご確認ください。</p>'
+                         f'<div class="unit-scroll" role="region" aria-labelledby="unit-ranking" tabindex="0"><table class="unit-table"><thead><tr><th scope="col">順</th><th scope="col">商品</th><th scope="col">{e(np.unit_label)}</th><th scope="col">量</th><th scope="col">{price_label}</th><th scope="col">レビュー</th></tr></thead>'
                          f'<tbody>{urows}</tbody></table></div>')
+            unit_link = f'<a href="#unit-ranking">{e(np.unit_label)}の上位</a>'
+        unit_summary = (f'<span>{e(np.unit_label)}の最安 <b>約{_upnum(unit_best.unit.price)}円</b></span>'
+                        f'<span class="typical-value">掲載単価の中央値 <b>約{_upnum(median(r.unit.price for r in np.unit_items))}円</b></span>') if unit_best else ''
+        unit_col = '<col class="unit-col">' if has_unit else ''
+        unit_th = f'<th scope="col" role="columnheader">{e(np.unit_label)}<br><span class="muted">商品名から算出</span></th>' if has_unit else ''
+        unit_option = f'<option value="unit">{e(np.unit_label)}が安い順</option>' if has_unit else ''
+        sort_options = [('rank', '総合順位'), ('price', f'{price_label}が安い順')] + ([('unit', '単価が安い順')] if has_unit else []) + [('rating', '評価が高い順'), ('reviews', 'レビューが多い順')]
+        sort_tabs = ''.join(f'<button type="button" data-sort="{key}" aria-pressed="{"true" if key == "rank" else "false"}">{e(label)}</button>' for key, label in sort_options)
+        unit_explain = ' 単価は商品名の内容量から推定しています。算出できない商品は「算出不可」と表示します。' if has_unit else ''
+        title_display = n['title'].replace('人気ランキング', '').replace('ランキング', '').strip() + (' 寄附額比較' if donation else ' 価格比較')
+        source_label = 'デモデータ' if self.demo else '楽天市場の公開データ'
 
-        body = f"""
-<div class="crumb"><a href="index.html">トップ</a> › {e(n['category'])} › {e(n['title'])}</div>
-<h1>{e(title)}</h1>
-<div class="meta">更新日 <time datetime="{self.today.isoformat()}">{self.dstr}</time>（毎日自動更新）／ 文：{e(author)}</div>
-{self.disclose()}
-<div class="answer"><b class="k">この記事の結論</b>{e(answer)}</div>
-
-<h2><span class="eyebrow">用途別</span>迷ったらこの{len(an['picks'])}つ</h2>
-<div class="picks">{picks}</div>
-{memo}
-
-<h2><span class="eyebrow">ランキングの決め方</span>比較のポイント</h2>
-<ol class="method">
-<li><div><b>売れ筋度（レビュー件数）</b><span>楽天市場で「{e(n['keyword'])}」を検索し、レビュー{n.get('min_reviews', 0)}件以上の商品だけを対象にしています。</span></div></li>
-<li><div><b>評価（件数で補正した平均点）</b><span>レビューが少ない商品の高評価は割り引いて計算し、偶然の高得点を除いています。</span></div></li>
-<li><div><b>価格の推移</b><span>毎日価格を記録し、過去30日の平均より安い商品に印を付けています。</span></div></li>
-{f'<li><div><b>{e(np.unit_label)}の値段</b><span>内容量の違う商品を公平に比べるため、商品名の量から1単位あたりの値段を計算しています。</span></div></li>' if np.unit_items else ''}
-</ol>
-{points_html}
-
-<h2><span class="eyebrow">全{len(np.ranked)}商品</span>おすすめ人気ランキング</h2>
-<div class="tbl"><table><thead><tr><th>順位</th><th></th><th>商品</th><th>スコア</th><th>価格</th>{f'<th>{e(np.unit_label)}</th>' if has_unit else ''}<th>評価（件数）</th><th></th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table></div>
-{unit_html}
-{''.join(cards)}
-
-<h2><span class="eyebrow">Q&amp;A</span>よくある質問</h2>
-<div class="faq">{faq_html}</div>
-
-<h2><span class="eyebrow">まとめ</span>迷ったら総合1位</h2>
-<p>レビュー{top.item.review_count:,}件・評価{top.item.review_average:.2f}の「{e(short_name(top.item.name, 40))}」が、売れ筋と評価のバランスが最も良い商品です。価格・発送時期は日々変わるため、購入前に商品ページを確認してください。</p>
-<p style="max-width:320px"><a class="btn" href="{e(top.item.affiliate_url)}" {LINK_ATTR}>1位の商品を楽天市場で見る</a></p>
-
-<h2><span class="eyebrow">更新履歴</span>最近の更新内容</h2>
-<div class="log"><div><time datetime="{self.today.isoformat()}">{self.dstr}</time>価格とランキングを更新しました（値下がり・最安値 {drops}件）。</div></div>
-
-<h2><span class="eyebrow">あわせて読みたい</span>ほかのランキング</h2>
-<div class="list">{''.join(self.theme_row(q) for q in related[:4])}</div>
-"""
+        body = f'''
+<nav class="crumb" aria-label="パンくずリスト"><a href="index.html">トップ</a><span aria-hidden="true">›</span><span>{e(n['category'])}</span><span aria-hidden="true">›</span><span aria-current="page">{e(n['title'])}</span></nav>
+<section class="comparison-head">
+ <div class="comparison-head-text">
+ <h1>{e(title_display)}</h1>
+ <div class="article-meta"><span>{source_label}</span><span><time datetime="{self.today.isoformat()}">{self.dstr}</time> 更新</span><a href="#method">集計方法</a><a href="about.html">{e(author)}</a></div>
+ </div>
+ {self.category_photo(n['slug'])}
+ <div class="comparison-head-disclosure">{self.disclose()}</div>
+</section>
+<p class="answer-line"><b>要点</b>{e(answer)}</p>
+<div class="summary-strip"><span>掲載 <b>{rank_count}</b> 件</span><span>最安{price_label} <b>{yen(cheapest.item.price)}</b></span>{unit_summary}</div>
+<div class="comparison-bar"><h2 id="ranking">商品一覧</h2><div class="sort-controls" hidden><span class="sort-label">表示順</span><div class="sort-tabs" role="group" aria-label="表示順">{sort_tabs}</div><label class="select-label" for="comparison-sort">並べ替え</label><select id="comparison-sort"><option value="rank">総合順位</option><option value="price">{price_label}が安い順</option>{unit_option}<option value="rating">評価が高い順</option><option value="reviews">レビューが多い順</option></select></div><span class="sr-only" id="sort-status" role="status"></span></div>
+<div class="table-wrap"><table class="comparison-table{' no-unit' if not has_unit else ''}" role="table" aria-labelledby="ranking">
+ <colgroup><col class="rank-col"><col class="product-col"><col class="price-col">{unit_col}<col class="review-col"><col class="action-col"></colgroup>
+ <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">総合<br>順位</th><th scope="col" role="columnheader">商品名・ショップ</th><th scope="col" role="columnheader">{price_label}</th>{unit_th}<th scope="col" role="columnheader">評価・件数</th><th scope="col" role="columnheader">販売先</th></tr></thead>
+ <tbody role="rowgroup">{''.join(rows)}</tbody>
+</table></div>
+<p class="table-note">掲載時点の情報です。価格、送料、在庫、ポイントは購入前に販売ページでご確認ください。{unit_explain} 並べ替えても総合順位の数字は変わりません。</p>
+<nav class="section-links" aria-label="記事内の項目">{unit_link}<a href="#history">価格推移・商品詳細</a><a href="#guide">選ぶときの注意点</a><a href="#method">集計方法</a><a href="#faq">よくある質問</a></nav>
+<div class="below-grid"><div class="below-main">
+ {unit_html}
+ <h2 id="history">価格推移・商品詳細</h2>
+ <p class="meta">各商品の価格記録と集計に使った数値。詳細を開くと確認できます。</p>
+ {''.join(cards)}
+ <h2 id="faq">よくある質問</h2><div class="faq">{faq_html}</div>
+ <h2>更新履歴</h2><p class="log"><time datetime="{self.today.isoformat()}">{self.dstr}</time>価格とランキングを更新（値下がり・最安値 {drops}件）。</p>
+</div><aside class="rail">
+ <h2 id="guide">選ぶときの注意点</h2><div class="notes-box">{points_html}{memo}<p>内容量・送料・発送時期など、販売ページの最新情報をご確認ください。</p></div>
+ <h2 id="method">集計方法</h2><ol class="method">
+ <li><b>対象商品</b><span>楽天市場で「{e(n['keyword'])}」を検索。レビュー{n.get('min_reviews', 0)}件以上の商品を対象。</span></li>
+ <li><b>総合順位</b><span>レビュー数、件数で補正した平均評価、送料無料、ポイント倍率を点数化。広告費は順位に影響しません。</span></li>
+ <li><b>価格推移</b><span>日々の価格を記録し、30日平均や最安値と比較します。</span></li>
+ {f'<li><b>{e(np.unit_label)}</b><span>商品名から総量を推定し、価格÷総量で計算します。仕様や品質は単価に反映されません。</span></li>' if has_unit else ''}</ol>
+ <p class="meta" style="margin-top:10px">実際に購入・使用してのレビューではありません。</p>
+ <h2>ほかの商品比較</h2><div class="list">{''.join(self.theme_row(q) for q in related[:4])}</div>
+</aside></div>
+<script src="comparison.js" defer></script>
+'''
         url = f"{self.base}/{n['slug']}.html"
         ld = [
             {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [
@@ -595,7 +492,10 @@ class SiteBuilder:
 
     def theme_row(self, p: NichePage) -> str:
         top = p.ranked[0].item
-        return (f'<a class="row" href="{e(p.niche["slug"])}.html"><img src="{e(top.image_url)}" alt="" loading="lazy">'
+        photo = self.photo_credits.get(p.niche['slug'])
+        image = (f'<span class="theme-photo"><img src="images/{e(photo["file"])}" alt="" loading="lazy" width="82" height="58"><small>イメージ</small></span>'
+                 if photo else f'<img src="{e(top.image_url)}" alt="" loading="lazy">')
+        return (f'<a class="row theme-row" href="{e(p.niche["slug"])}.html">{image}'
                 f'<div><b>{e(p.niche["title"])}</b><small>1位：{e(short_name(top.name, 44))}（{yen(top.price)}）</small></div>'
                 f'<span class="go">TOP{len(p.ranked)}を見る ›</span></a>')
 
@@ -627,22 +527,86 @@ class SiteBuilder:
         for p in pages:
             cats.setdefault(p.niche["category"], []).append(p)
         n_items = sum(len(p.ranked) for p in pages)
-        body = f"""
-<section class="hero">
-  <h1>{e(self.site.get('tagline') or self.site['name'])}</h1>
-  <p class="lead">{e(self.site['description'])}</p>
-  <div class="facts"><span><b class="num">{len(pages)}</b>ランキング</span><span><b class="num">{n_items}</b>商品を比較</span><span><b class="num">{deal_count}</b>件が値下がり中</span><span>{self.dstr}更新</span></div>
-</section>"""
-        if in_season:
-            body += f"<h2><span class='eyebrow'>{month}月のおすすめ</span>今の時期に読まれているランキング</h2><div class='list'>" + "".join(self.theme_row(p) for p in in_season) + "</div>"
-        body += f"<h2><span class='eyebrow'>毎朝更新</span>今日の値下がり</h2><div class='list'><a class='row' href='deals.html'><span></span><div><b>値下がり・最安値の商品 {deal_count}件</b><small>過去30日の平均より安くなっている商品の一覧</small></div><span class='go'>見る ›</span></a></div>"
-        for cat, ps in cats.items():
-            body += f"<h2><span class='eyebrow'>カテゴリ</span>{e(cat)}</h2><div class='list'>" + "".join(self.theme_row(p) for p in ps) + "</div>"
+        # A seasonal editorial feature plus a complete, searchable-by-category directory.
+        # Category photographs are always labeled as illustrations, never specific product photos.
+        category_order = ['日用品まとめ買い', 'ベビー', 'ペット', 'ふるさと納税', '季節イベント', 'ギフト']
+        ordered_cats = sorted(cats, key=lambda cat: category_order.index(cat) if cat in category_order else len(category_order))
+        directory = [p for cat in ordered_cats for p in cats[cat]]
+        featured = (in_season + [p for p in directory if p not in in_season])[:3]
+
+        def home_name(p):
+            titles = {
+                'toilet-paper': 'トイレットペーパー', 'water-matome': 'ミネラルウォーター',
+                'furusato-kani': 'カニの返礼品', 'furusato-kome': 'お米の返礼品',
+                'furusato-niku': 'お肉の返礼品', 'osechi': 'おせち料理',
+                'oseibo-gift': 'お歳暮・冬ギフト', 'baby-diaper': '紙おむつ', 'pet-food-dog': 'ドッグフード',
+            }
+            return titles.get(p.niche['slug'], p.niche['title'].replace('ランキング','').strip())
+
+        def home_image(p, featured=False, primary=False):
+            photo = self.photo_credits.get(p.niche['slug'])
+            if not photo:
+                return '<span class="home-photo-fallback" aria-hidden="true"></span>'
+            priority = 'loading="eager" fetchpriority="high"' if primary else ('loading="eager"' if featured else 'loading="lazy"')
+            return (f'<img class="home-image" src="images/{e(photo["file"])}" alt="" '
+                    f'width="700" height="460" {priority} decoding="async">')
+
+        def price_info(p):
+            amount = min(r.item.price for r in p.ranked)
+            label = '寄附額' if 'ふるさと納税' in p.niche['category'] else '価格'
+            return label, yen(amount)
+
+        feature_tiles = []
+        for i, p in enumerate(featured):
+            label, cheapest = price_info(p)
+            subtitle = '今月の比較' if p in in_season else 'まとめ買いをチェック'
+            feature_tiles.append(f'''
+<a class="feature-tile feature-{i+1}" href="{e(p.niche['slug'])}.html">
+  {home_image(p, featured=True, primary=i==0)}<div class="feature-shade"></div>
+  <div class="feature-copy"><span class="feature-category">{e(p.niche['category'])} · {e(subtitle)}</span>
+   <strong>{e(home_name(p))}</strong><span class="feature-price">掲載最安{label} <b class="num">{cheapest}</b> <span class="feature-arrow" aria-hidden="true">→</span></span></div>
+  <span class="feature-image-note">イメージ写真</span>
+</a>''')
+        cards = []
+        anchors = {cat: f'category-{i+1}' for i, cat in enumerate(ordered_cats)}
+        filters = ''.join(f'<a href="#{anchors[cat]}">{e(cat)}</a>' for cat in ordered_cats)
+        for cat in ordered_cats:
+            for i,p in enumerate(cats[cat]):
+                label, cheapest = price_info(p)
+                unit = (f'<span class="home-unit">{e(p.unit_label)} <b>約{_upnum(p.unit_items[0].unit.price)}円〜</b></span>' if p.unit_items else '')
+                id_attr = f' id="{anchors[cat]}"' if i == 0 else ''
+                cards.append(f'''
+<a class="home-card"{id_attr} href="{e(p.niche['slug'])}.html"><div class="home-card-photo">{home_image(p)}<span class="home-image-label">イメージ</span></div>
+ <div class="home-card-copy"><span class="home-category-label">{e(cat)}</span><h3>{e(home_name(p))}<span aria-hidden="true" class="home-card-arrow">↗</span></h3>
+ <div class="home-card-data"><span class="home-min">掲載最安{label} <b class="num">{cheapest}</b></span>{unit}</div>
+ <span class="home-card-count">{len(p.ranked)}商品を比較</span></div></a>''')
+        headline = self.site.get('tagline') or self.site['name']
+        headline_markup = ('<span>楽天の日用品、</span><span>いくらなら買い？</span>'
+                           if headline == '楽天の日用品、いくらなら買い？を毎朝記録。' else e(headline))
+        body = f'''
+<section class="home-intro">
+ <div class="home-intro-copy"><span class="home-kicker">暮らしの買い物ノート</span><h1>{headline_markup}</h1><p>{e(self.site['description'])}</p></div>
+ <div class="home-metrics"><time datetime="{self.today.isoformat()}">{self.dstr} 更新</time><div><span><b>{len(pages)}</b>テーマ</span><span><b>{n_items}</b>商品</span></div></div>
+</section>
+<section class="home-feature" aria-labelledby="feature-heading"><div class="home-section-line"><h2 id="feature-heading"><span>{month}月</span> 今月のピックアップ</h2><a href="#home-directory">すべての比較を見る →</a></div>
+ <div class="feature-grid feature-count-{len(featured)}">{''.join(feature_tiles)}</div>
+ <p class="home-credit">掲載写真はカテゴリのイメージです。<a href="about.html#photo-credits">写真の出典・ライセンス</a></p>
+</section>
+<a class="home-deal-banner" href="deals.html"><div class="home-deal-text"><small>毎朝更新 ／ 価格記録から抽出</small><strong>今日の値下がり・最安値</strong></div><div class="home-deal-number"><b>{deal_count}</b><span>件</span></div><span class="home-deal-link">値下がり一覧へ <span aria-hidden="true">→</span></span></a>
+<section class="home-directory" id="home-directory" aria-labelledby="directory-heading">
+ <div class="home-section-line"><h2 id="directory-heading">写真から比較ページを探す</h2><span>{len(pages)}テーマ</span></div>
+ <nav class="home-filter" aria-label="比較カテゴリ">{filters}</nav>
+ <div class="home-card-grid">{''.join(cards)}</div>
+</section>
+<div class="home-policy"><p>掲載データは楽天市場の公開情報をもとに集計しています。写真は商品そのものではありません。</p><a href="about.html">データ・広告・写真素材について →</a></div>'''
         ld = [{"@context": "https://schema.org", "@type": "WebSite", "name": self.site["name"], "url": f"{self.base}/",
                "description": self.site["description"], "inLanguage": "ja"}]
         return self.layout(self.site["name"], body, path="index.html", ld=ld)
 
     def about_page(self) -> str:
+        credits = ''.join(f'<li><span>{e(info["alt"])}</span>：<a href="{e(info["source"])}">{e(info["author"])}</a> ／ '
+                          f'<a href="{e(info["license_url"])}">{e(info["license"])}</a>。{e(info["modification"])}</li>'
+                          for info in self.photo_credits.values())
         body = f"""<section class="hero"><h1>このサイトについて</h1></section>
 <div class="prose">
 <h2>運営者</h2><p>{e(self.site.get('author', ''))}</p>
@@ -652,6 +616,9 @@ class SiteBuilder:
 <p>当サイトは楽天アフィリエイトに参加しており、掲載リンクから商品が購入された場合、運営者に報酬が支払われます。順位は広告主からの対価で決めたものではありません。</p>
 <h2>掲載情報について</h2>
 <p>価格・在庫・ポイント倍率は取得時点のもので、変動することがあります。購入前に必ず販売ページでご確認ください。</p>
+<h2 id="photo-credits">写真素材について</h2>
+<p>カテゴリのイメージ写真は、比較対象の商品そのものではありません。写真提供者や写真に写るものが本サイト・商品を推奨しているという意味ではありません。</p>
+<ul class="photo-credits">{credits}</ul>
 </div>"""
         return self.layout("このサイトについて", body, path="about.html")
 
@@ -712,7 +679,13 @@ class SiteBuilder:
                    "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended", "Bingbot"]
         robots = "".join(f"User-agent: {b}\nAllow: /\n\n" for b in ai_bots)
         (self.out / "robots.txt").write_text(f"{robots}User-agent: *\nAllow: /\n\nSitemap: {self.base}/sitemap.xml\n", encoding="utf-8")
-        (self.out / "style.css").write_text(CSS, encoding="utf-8")
+        for source, destination in [('comparison.css', 'style.css'), ('comparison.js', 'comparison.js')]:
+            (self.out / destination).write_text((ASSETS / source).read_text(encoding="utf-8"), encoding="utf-8")
+        photo_out = self.out / 'images'
+        photo_out.mkdir(exist_ok=True)
+        for info in self.photo_credits.values():
+            (photo_out / info['file']).write_bytes((PHOTO_ASSETS / info['file']).read_bytes())
+        (photo_out / 'credits.json').write_bytes((PHOTO_ASSETS / 'credits.json').read_bytes())
         (self.out / ".nojekyll").write_text("", encoding="utf-8")
 
 

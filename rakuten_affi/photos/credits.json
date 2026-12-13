@@ -1,0 +1,83 @@
+{
+  "toilet-paper": {
+    "file": "toilet-paper.jpg",
+    "author": "Vlada Karpovich",
+    "source": "https://www.pexels.com/photo/white-toilet-paper-rolls-on-brown-wooden-rack-3958177/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "竹製ラックに並ぶトイレットペーパー",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "water-matome": {
+    "file": "water-matome.jpg",
+    "author": "Emma Pollard",
+    "source": "https://www.pexels.com/photo/set-of-plastic-bottles-with-cold-water-1540235/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "透明な容器に入った水",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "furusato-kani": {
+    "file": "furusato-kani.jpg",
+    "author": "Mohamed HAKIM",
+    "source": "https://www.pexels.com/photo/cooked-crabs-on-a-wooden-chopping-board-12998522/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "木の台に並ぶ調理済みのカニ",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "furusato-kome": {
+    "file": "furusato-kome.jpg",
+    "author": "Robert Moutongoh",
+    "source": "https://www.pexels.com/photo/a-bowl-of-cooked-rice-8923092/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "器に盛り付けられた炊いた白米",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "furusato-niku": {
+    "file": "furusato-niku.jpg",
+    "author": "Lukas Blazek",
+    "source": "https://www.pexels.com/photo/raw-meat-on-beige-wooden-surface-618773/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "木のまな板に置かれた牛肉",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "oseibo-gift": {
+    "file": "oseibo-gift.jpg",
+    "author": "Matej",
+    "source": "https://www.pexels.com/photo/selective-focus-photography-of-gift-box-1718168/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "リボンをかけた贈り物",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "baby-diaper": {
+    "file": "baby-diaper.jpg",
+    "author": "RDNE Stock project",
+    "source": "https://www.pexels.com/photo/baby-diapers-on-a-basket-6849259/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "かごに収納された紙おむつ",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "pet-food-dog": {
+    "file": "pet-food-dog.jpg",
+    "author": "Barking Royalty",
+    "source": "https://www.pexels.com/photo/a-bowl-of-dog-food-12928244/",
+    "license": "Pexels License",
+    "license_url": "https://www.pexels.com/license/",
+    "alt": "器に入ったドライドッグフード",
+    "modification": "表示時にトリミング・縮小。"
+  },
+  "osechi": {
+    "file": "osechi.jpg",
+    "author": "dnak",
+    "source": "https://commons.wikimedia.org/wiki/File:Osechi_ryori_-_new_Year_2010.jpg",
+    "license": "CC BY 2.0",
+    "license_url": "https://creativecommons.org/licenses/by/2.0/",
+    "alt": "重箱に詰められた伝統的なおせち料理",
+    "modification": "表示時にトリミング・縮小。"
+  }
+}
