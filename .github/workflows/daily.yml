@@ -1,0 +1,39 @@
+# PCを起動しておかなくても毎日自動更新したい場合（GitHub Actions、無料枠で十分）
+# リポジトリの Settings > Secrets に RAKUTEN_APPLICATION_ID / RAKUTEN_ACCESS_KEY / RAKUTEN_AFFILIATE_ID を登録し、
+# Settings > Pages で「Deploy from a branch: main /docs」を選ぶ。
+# 注意: 楽天側のアプリ設定が「接続元IP制限」型だと GitHub のIPは毎回変わるため弾かれます。
+#       その場合はWebアプリ型（許可ドメイン＝サイトのドメイン、config の referer と一致）で登録してください。
+name: daily-build
+on:
+  schedule:
+    - cron: "30 21 * * *"   # 毎日 6:30 JST
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # 楽天のキーをSecretsに登録するまでは何もしない（毎日の失敗メールを防ぐ）
+    env:
+      HAS_KEYS: ${{ secrets.RAKUTEN_APPLICATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEYS == 'true'
+      - uses: actions/setup-python@v5
+        if: env.HAS_KEYS == 'true'
+        with:
+          python-version: "3.12"
+      - run: python main.py
+        if: env.HAS_KEYS == 'true'
+        env:
+          TZ: Asia/Tokyo
+          RAKUTEN_APPLICATION_ID: ${{ secrets.RAKUTEN_APPLICATION_ID }}
+          RAKUTEN_ACCESS_KEY: ${{ secrets.RAKUTEN_ACCESS_KEY }}
+          RAKUTEN_AFFILIATE_ID: ${{ secrets.RAKUTEN_AFFILIATE_ID }}
+      - if: env.HAS_KEYS == 'true'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs data/prices.sqlite data/latest.json data/posts
+          git commit -m "daily update $(date +%F)" || echo "no changes"
+          git push

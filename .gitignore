@@ -1,0 +1,10 @@
+.env
+__pycache__/
+demo_site/
+data_demo/
+data/run.log
+
+# 運営メモは公開しない（ローカルだけに置く）
+STRATEGY.md
+PLAYBOOK.md
+README.md

@@ -1,0 +1,39 @@
+{
+  "_説明": "config.json にコピーして編集。APIキー類はここに書かず .env（ローカル）か GitHub Secrets に入れること（config.json は公開リポジトリに入る想定）。sale_events は例なので楽天の告知を見て毎回更新する。",
+  "site": {
+    "name": "かいだめ帖",
+    "base_url": "https://kaidamecho.github.io",
+    "description": "楽天市場のレビュー件数・評価・価格推移から、本当に売れている日用品とふるさと納税の返礼品をデータで比べるサイトです。",
+    "author": "かいだめ係",
+    "logo_char": "帖",
+    "tagline": "まとめ買いとふるさと納税、損しない選び方を毎朝更新。"
+  },
+  "rakuten": {
+    "application_id": "",
+    "access_key": "",
+    "affiliate_id": "",
+    "referer": "https://example.github.io/rakuten-navi/",
+    "search_endpoint": "https://openapi.rakuten.co.jp/ichibams/api/IchibaItem/Search/20220601",
+    "access_key_in": "both",
+    "request_interval_sec": 1.6,
+    "hits": 30
+  },
+  "build": {
+    "output_dir": "docs",
+    "top_n": 10,
+    "price_drop_threshold": 0.1,
+    "price_history_days": 30
+  },
+  "sale_events": [
+    {
+      "name": "楽天スーパーSALE",
+      "start": "2027-03-04 20:00",
+      "end": "2027-03-11 01:59"
+    },
+    {
+      "name": "お買い物マラソン",
+      "start": "2026-12-19 20:00",
+      "end": "2026-12-26 01:59"
+    }
+  ]
+}
