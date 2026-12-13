@@ -22,6 +22,18 @@ def _demo_image(slug: str, i: int) -> str:
     return "data:image/svg+xml;charset=utf-8," + urllib.parse.quote(svg)
 
 
+def _demo_qty(unit: str | None, rnd: random.Random) -> str:
+    if unit == "m":
+        return f"{rnd.choice([25, 30, 50, 75, 100, 150])}m×{rnd.choice([4, 6, 12, 18])}ロール×{rnd.choice([1, 2, 4, 8])}袋"
+    if unit == "L":
+        return rnd.choice(["2L×6本", "2L×9本", "500ml×24本", "550ml×24本×2ケース"])
+    if unit == "kg":
+        return rnd.choice(["500g", "1kg", "1.5kg(500g×3)", "2kg", "5kg", "10kg(5kg×2袋)"])
+    if unit == "枚":
+        return f"{rnd.choice([44, 56, 64, 76])}枚×{rnd.choice([3, 4])}パック"
+    return ""
+
+
 def demo_items(niche: dict, day: date, n: int = 20) -> list[Item]:
     rnd = random.Random(niche["slug"])          # 商品構成はニッチごとに固定
     day_rnd = random.Random(f"{niche['slug']}-{day.isoformat()}")  # 価格は日ごとに揺らす
@@ -34,7 +46,7 @@ def demo_items(niche: dict, day: date, n: int = 20) -> list[Item]:
         url = f"https://search.rakuten.co.jp/search/mall/{q}/"
         items.append(Item(
             item_code=f"demo:{niche['slug']}:{i}",
-            name=f"【デモ】{niche['keyword']} サンプル商品{i + 1} 【送料無料】★ポイント",
+            name=f"【デモ】{niche['keyword']} サンプル商品{i + 1} {_demo_qty(niche.get('unit'), rnd)} 【送料無料】",
             price=int(price0 * (1 + swing) / 10) * 10,
             url=url, affiliate_url=url,
             image_url=_demo_image(niche["slug"], i),

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .api import Item
 from .scoring import bayes_rating, short_name
+from .unitprice import UNITS, UnitPrice, unit_price
 
 e = html.escape
 LINK_ATTR = 'target="_blank" rel="nofollow sponsored noopener"'
@@ -20,6 +21,7 @@ class RankedItem:
     score: float
     stats: dict          # 過去価格の統計
     history: list        # [(day, price)]
+    unit: UnitPrice | None = None   # 1単位あたりの値段（商品名から計算。読めなければ None）
 
     @property
     def drop_rate(self) -> float:
@@ -38,6 +40,31 @@ class RankedItem:
 class NichePage:
     niche: dict
     ranked: list[RankedItem]
+
+    def __post_init__(self):
+        for r in self.ranked:
+            r.unit = unit_price(r.item.name, r.item.price, self.niche.get("unit"))
+
+    @property
+    def unit_items(self) -> list[RankedItem]:
+        return sorted((r for r in self.ranked if r.unit), key=lambda r: r.unit.price)
+
+    @property
+    def unit_label(self) -> str:
+        u = self.niche.get("unit")
+        if not u:
+            return ""
+        return ("寄附額" if "ふるさと納税" in self.niche.get("category", "") else "") + UNITS[u]["label"]
+
+
+def utext(r: RankedItem, np: NichePage, amount: bool = True) -> str:
+    """「1mあたり 約1.71円（計600m）」。ふるさと納税は寄附額での単価と分かるようにする。"""
+    if not r.unit:
+        return ""
+    t = r.unit.text()
+    if "ふるさと納税" in np.niche.get("category", ""):
+        t = "寄附額" + t
+    return t + (f"（{r.unit.amount_text()}）" if amount else "")
 
 
 def _median(xs):
@@ -59,7 +86,11 @@ def analyze(ranked: list[RankedItem]) -> dict:
     most_rev = max(ranked, key=lambda r: r.item.review_count)
 
     picks = [("迷ったらこれ（総合1位）", ranked[0])]
-    if cheapest is not ranked[0]:
+    units = sorted((r for r in ranked if r.unit), key=lambda r: r.unit.price)
+    unit_prices = [r.unit.price for r in units]
+    if len(units) >= 2 and units[0] is not ranked[0]:
+        picks.append((f"{units[0].unit.label}で安いのは", units[0]))
+    elif cheapest is not ranked[0]:
         picks.append(("安さ重視なら", cheapest))
     if best_rated not in [p[1] for p in picks]:
         picks.append(("評価重視なら", best_rated))
@@ -75,6 +106,8 @@ def analyze(ranked: list[RankedItem]) -> dict:
             w.append("失敗したくない人（評価が上位）")
         if it.review_count >= mr * 2:
             w.append("みんなが選んでいる定番を買いたい人")
+        if r.unit and len(unit_prices) >= 3 and r.unit.price <= unit_prices[max(0, len(unit_prices) // 3 - 1)]:
+            w.append(f"{r.unit.label}の値段で選びたい人（単価が安い）")
         if it.point_rate >= 5:
             w.append("ポイントを重視する人")
         if r.is_lowest or r.drop_rate >= 0.05:
@@ -88,7 +121,9 @@ def analyze(ranked: list[RankedItem]) -> dict:
             c.append("レビュー件数がやや少なめ")
         if it.review_average < ma - 0.15:
             c.append("評価は他の上位商品よりやや低め")
-        if it.price > mp * 1.3:
+        if r.unit and len(unit_prices) >= 3 and r.unit.price > _median(unit_prices) * 1.3:
+            c.append(f"{r.unit.label}で比べると上位の中では割高")
+        elif it.price > mp * 1.3:
             c.append("上位の中では価格が高め")
         hist = [p for _, p in r.history]
         if len(hist) >= 3 and max(hist) > min(hist) * 1.15:
@@ -247,6 +282,10 @@ td .score{font-weight:800;font-size:15px;color:var(--accent)}
 """
 
 
+def _upnum(p: float) -> str:
+    return f"{p:.2f}" if p < 10 else (f"{p:.1f}" if p < 100 else f"{p:,.0f}")
+
+
 def yen(n) -> str:
     return f"{int(n):,}円"
 
@@ -377,9 +416,11 @@ class SiteBuilder:
         parts = []
         for label, r in an["picks"]:
             it = r.item
-            parts.append(f"{label.replace('（総合1位）', '')}は「{short_name(it.name, 40)}」"
-                         f"（{yen(it.price)}、評価{it.review_average:.2f}、レビュー{it.review_count:,}件）")
-        return (f"{self.dstr}時点で、楽天市場の「{n['keyword']}」をレビュー件数・評価・価格推移で比較した結果、"
+            ut = f"、{utext(r, np, amount=False)}" if r.unit else ""
+            parts.append(f"{label.replace('（総合1位）', '')}「{short_name(it.name, 40)}」"
+                         f"（{yen(it.price)}{ut}、評価{it.review_average:.2f}、レビュー{it.review_count:,}件）")
+        how = "レビュー件数・評価・価格推移" + ("・1単位あたりの値段" if np.unit_items else "")
+        return (f"{self.dstr}時点で、楽天市場の「{n['keyword']}」を{how}で比較した結果、"
                 + "、".join(parts) + "です。")
 
     # ---------- 個別ランキング記事 ----------
@@ -390,6 +431,7 @@ class SiteBuilder:
         pos = {id(r): i for i, r in enumerate(np.ranked, 1)}
 
         rows, cards = [], []
+        has_unit = bool(np.unit_items)
         for i, r in enumerate(np.ranked, 1):
             it = r.item
             tags = []
@@ -408,6 +450,7 @@ class SiteBuilder:
                 f'<td><a class="n" href="#item{i}">{e(short_name(it.name, 40))}</a><span class="meta">{e(it.shop_name)}</span></td>'
                 f'<td><span class="score num">{r.score:.0f}</span></td>'
                 f'<td class="num nw"><b>{yen(it.price)}</b></td>'
+                + (f'<td class="num nw">{"約" + _upnum(r.unit.price) + "円" if r.unit else "－"}</td>' if has_unit else '') +
                 f'<td class="num nw">{stars(it.review_average)}<br>{it.review_average:.2f}<span class="meta">（{it.review_count:,}）</span></td>'
                 f'<td><a class="btn sm" href="{e(it.affiliate_url)}" {LINK_ATTR}>楽天で見る</a></td></tr>')
             cards.append(f"""
@@ -420,6 +463,7 @@ class SiteBuilder:
       <div class="shop">{e(it.shop_name)}</div>
       <dl class="kv">
         <dt>価格</dt><dd class="p num">{yen(it.price)}</dd>
+        {f'<dt>{e(np.unit_label)}</dt><dd class="num">{e(utext(r, np).replace(np.unit_label + " ", "").replace(r.unit.label + " ", ""))}<span class="meta">（商品名の量から計算）</span></dd>' if r.unit else ''}
         <dt>評価</dt><dd class="num">{stars(it.review_average)} {it.review_average:.2f}（{it.review_count:,}件）</dd>
         <dt>スコア</dt><dd class="num">{r.score:.1f}</dd>
       </dl>
@@ -439,6 +483,7 @@ class SiteBuilder:
   <a href="#item{pos[id(r)]}"><img src="{e(r.item.image_url)}" alt="" loading="lazy"></a>
   <a class="name" href="#item{pos[id(r)]}">{e(short_name(r.item.name, 44))}</a>
   <div><span class="pr num">{yen(r.item.price)}</span> <span class="meta">{stars(r.item.review_average)} {r.item.review_average:.2f}</span></div>
+  {f'<div class="meta">{e(utext(r, np, amount=False))}</div>' if r.unit else ''}
   <a class="btn sm" href="{e(r.item.affiliate_url)}" {LINK_ATTR}>楽天市場で見る</a>
 </div>""" for label, r in an["picks"])
 
@@ -450,7 +495,13 @@ class SiteBuilder:
                        + "".join(f"<li><b>{e(p.split('：')[0] if '：' in p else p)}</b>"
                                  f"{e(p.split('：', 1)[1]) if '：' in p else ''}</li>" for p in pts)
                        + "</ol>") if pts else ""
-        faq = [*n.get("faq", []),
+        ufaq = []
+        if np.unit_items:
+            b = np.unit_items[0]
+            ufaq = [[f"{np.unit_label}で一番安いのは？",
+                     f"{self.dstr}時点では「{short_name(b.item.name, 40)}」が{utext(b, np)}で最も安く、"
+                     f"レビューは{b.item.review_count:,}件・評価{b.item.review_average:.2f}です。値段は毎日変わるため、購入前に商品ページで確認してください。"]]
+        faq = [*ufaq, *n.get("faq", []),
                ["ランキングはどうやって決めている？",
                 f"楽天市場で「{n['keyword']}」を検索し、レビュー{n.get('min_reviews', 0)}件以上の商品を、レビュー件数（売れ筋度）・件数で補正した平均評価・送料無料・ポイント倍率で点数化しています。広告費で順位は変わりません。"],
                ["一番安く買うタイミングは？",
@@ -461,6 +512,18 @@ class SiteBuilder:
         related = [q for q in pages if q is not np and q.niche["category"] == n["category"]]
         related += [q for q in pages if q is not np and q not in related]
         answer = self.answer_text(np, an)
+        unit_html = ""
+        if has_unit:
+            urows = "".join(
+                f'<tr><td class="num">{k}</td><td><a class="n" href="#item{pos[id(r)]}">{e(short_name(r.item.name, 40))}</a></td>'
+                f'<td class="num nw"><b>約{_upnum(r.unit.price)}円</b></td><td class="num nw">{e(r.unit.amount_text())}</td>'
+                f'<td class="num nw">{yen(r.item.price)}</td><td class="num nw">{r.item.review_count:,}件</td></tr>'
+                for k, r in enumerate(np.unit_items[:5], 1))
+            unit_html = (f'<h2><span class="eyebrow">単価で比べる</span>{e(np.unit_label)}が安い順</h2>'
+                         f'<p class="meta">商品名に書かれた量（長さ・容量・重さ・枚数）から計算しています。量が読み取れない商品は除いています。'
+                         f'正確な内容量は商品ページで確認してください。</p>'
+                         f'<div class="tbl"><table><thead><tr><th>順</th><th>商品</th><th>{e(np.unit_label)}</th><th>量</th><th>価格</th><th>レビュー</th></tr></thead>'
+                         f'<tbody>{urows}</tbody></table></div>')
 
         body = f"""
 <div class="crumb"><a href="index.html">トップ</a> › {e(n['category'])} › {e(n['title'])}</div>
@@ -478,12 +541,14 @@ class SiteBuilder:
 <li><div><b>売れ筋度（レビュー件数）</b><span>楽天市場で「{e(n['keyword'])}」を検索し、レビュー{n.get('min_reviews', 0)}件以上の商品だけを対象にしています。</span></div></li>
 <li><div><b>評価（件数で補正した平均点）</b><span>レビューが少ない商品の高評価は割り引いて計算し、偶然の高得点を除いています。</span></div></li>
 <li><div><b>価格の推移</b><span>毎日価格を記録し、過去30日の平均より安い商品に印を付けています。</span></div></li>
+{f'<li><div><b>{e(np.unit_label)}の値段</b><span>内容量の違う商品を公平に比べるため、商品名の量から1単位あたりの値段を計算しています。</span></div></li>' if np.unit_items else ''}
 </ol>
 {points_html}
 
 <h2><span class="eyebrow">全{len(np.ranked)}商品</span>おすすめ人気ランキング</h2>
-<div class="tbl"><table><thead><tr><th>順位</th><th></th><th>商品</th><th>スコア</th><th>価格</th><th>評価（件数）</th><th></th></tr></thead>
+<div class="tbl"><table><thead><tr><th>順位</th><th></th><th>商品</th><th>スコア</th><th>価格</th>{f'<th>{e(np.unit_label)}</th>' if has_unit else ''}<th>評価（件数）</th><th></th></tr></thead>
 <tbody>{''.join(rows)}</tbody></table></div>
+{unit_html}
 {''.join(cards)}
 
 <h2><span class="eyebrow">Q&amp;A</span>よくある質問</h2>
@@ -513,7 +578,10 @@ class SiteBuilder:
              "itemListElement": [{"@type": "ListItem", "position": i, "item": {
                  "@type": "Product", "name": short_name(r.item.name, 80), "image": r.item.image_url if r.item.image_url.startswith("http") else None,
                  "url": r.item.url, "offers": {"@type": "Offer", "price": r.item.price, "priceCurrency": "JPY",
-                                                "seller": {"@type": "Organization", "name": r.item.shop_name}}}}
+                                                "seller": {"@type": "Organization", "name": r.item.shop_name},
+                                                "priceSpecification": ({"@type": "UnitPriceSpecification", "price": round(r.unit.price, 2), "priceCurrency": "JPY",
+                                                                        "referenceQuantity": {"@type": "QuantitativeValue", "value": 1, "unitCode": UNITS[r.unit.unit]["code"]}}
+                                                                       if r.unit else None)}}}
                  for i, r in enumerate(np.ranked, 1)]},
             {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
                 {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in faq]},
@@ -541,7 +609,7 @@ class SiteBuilder:
         deals.sort(key=lambda x: x[1].drop_rate, reverse=True)
         rows = "".join(
             f'<a class="row" href="{e(r.item.affiliate_url)}" {LINK_ATTR}><img src="{e(r.item.image_url)}" alt="" loading="lazy">'
-            f'<div><b>{e(short_name(r.item.name, 44))}</b><small>{e(n["title"])} ／ <span class="num">{yen(r.item.price)}</span></small></div>'
+            f'<div><b>{e(short_name(r.item.name, 44))}</b><small>{e(n["title"])} ／ <span class="num">{yen(r.item.price)}</span>{(" ／ " + e(r.unit.text())) if r.unit else ""}</small></div>'
             f'<span class="off">{"30日最安" if r.drop_rate < 0.01 else f"−{r.drop_rate:.0%}"}</span></a>'
             for n, r in deals[:40])
         body = (f'<section class="hero"><h1>今日の値下がり・最安値</h1>'
@@ -594,12 +662,16 @@ class SiteBuilder:
                  f"> {self.answer_text(np, an)}", "",
                  f"出典: 楽天市場の公開データを{self.site['name']}が毎日集計。広告（楽天アフィリエイト）を含みます。",
                  f"URL: {self.base}/{n['slug']}.html", "", "## ランキング", "",
-                 "| 順位 | 商品 | 価格(円) | 評価 | レビュー件数 | 送料無料 | 過去30日最安 |",
-                 "|---|---|---|---|---|---|---|"]
+                 f"| 順位 | 商品 | 価格(円) | {np.unit_label or '単価'}(円) | 評価 | レビュー件数 | 送料無料 | 過去30日最安 |",
+                 "|---|---|---|---|---|---|---|---|"]
         for i, r in enumerate(np.ranked, 1):
             it = r.item
-            lines.append(f"| {i} | {short_name(it.name, 60)} | {it.price} | {it.review_average:.2f} | {it.review_count} | "
+            lines.append(f"| {i} | {short_name(it.name, 60)} | {it.price} | {_upnum(r.unit.price) if r.unit else '-'} | {it.review_average:.2f} | {it.review_count} | "
                          f"{'はい' if it.postage_free else 'いいえ'} | {'はい' if r.is_lowest else 'いいえ'} |")
+        if np.unit_items:
+            lines += ["", f"## {np.unit_label}が安い順（商品名の量から計算）", ""]
+            lines += [f"{k}. {short_name(r.item.name, 60)}：{utext(r, np)}、{r.item.price}円、レビュー{r.item.review_count}件"
+                      for k, r in enumerate(np.unit_items[:5], 1)]
         if n.get("points"):
             lines += ["", "## 選び方", ""] + [f"- {p}" for p in n["points"]]
         if n.get("faq"):
@@ -615,14 +687,18 @@ class SiteBuilder:
                 "title": p.niche["title"], "updated": self.today.isoformat(), "source": "楽天市場（楽天ウェブサービス）",
                 "items": [{"rank": i, "name": r.item.name, "price": r.item.price, "review_average": r.item.review_average,
                            "review_count": r.item.review_count, "postage_free": r.item.postage_free, "url": r.item.url,
+                           "unit": r.unit.unit if r.unit else None, "amount": r.unit.amount if r.unit else None,
+                           "unit_price": round(r.unit.price, 2) if r.unit else None,
                            "price_history": [{"date": d, "price": pr} for d, pr in r.history]}
                           for i, r in enumerate(p.ranked, 1)]}, ensure_ascii=False, indent=1), encoding="utf-8")
         llms = [f"# {self.site['name']}", "", f"> {self.site['description']}", "",
-                f"毎朝、楽天市場の公開データ（レビュー件数・評価・価格）を集計してランキングを更新しています。最終更新: {self.today.isoformat()}。広告（楽天アフィリエイト）を含みます。", "",
+                f"毎朝、楽天市場の公開データ（レビュー件数・評価・価格）を集計し、1mあたり・1Lあたり・1kgあたりの値段と価格の推移も記録しています。最終更新: {self.today.isoformat()}。広告（楽天アフィリエイト）を含みます。", "",
                 "## ランキング"]
         for p in pages:
             top = p.ranked[0].item
-            llms.append(f"- [{p.niche['title']}]({self.base}/{p.niche['slug']}.md): 1位は{short_name(top.name, 40)}（{yen(top.price)}、評価{top.review_average:.2f}、レビュー{top.review_count:,}件）")
+            ul = (f"。{p.unit_label}が最安は{short_name(p.unit_items[0].item.name, 30)}（約{_upnum(p.unit_items[0].unit.price)}円）"
+                  if p.unit_items else "")
+            llms.append(f"- [{p.niche['title']}]({self.base}/{p.niche['slug']}.md): 1位は{short_name(top.name, 40)}（{yen(top.price)}、評価{top.review_average:.2f}、レビュー{top.review_count:,}件）{ul}")
         llms += ["", "## データ"] + [f"- [{p.niche['title']} JSON]({self.base}/data/{p.niche['slug']}.json)" for p in pages]
         llms += ["", "## その他", f"- [今日の値下がり]({self.base}/deals.html)", f"- [このサイトについて]({self.base}/about.html)"]
         (self.out / "llms.txt").write_text("\n".join(llms) + "\n", encoding="utf-8")
@@ -655,13 +731,17 @@ def _room_head(label: str, who: str) -> str:
 
 # 人が書いたような口調にする：説明しすぎない、宣言しない、「〜です。〜です。」を続けない
 X_DEAL_TEMPLATES = [
-    "{name}、いま{price}になってました。{why}\nレビュー{rev}件で★{avg}。ストックが切れそうな人はどうぞ\n{url}\n#PR",
-    "これ値下がりしてました👀\n{name}\n{price}（{why}）\n★{avg}・レビュー{rev}件\n{url}\n#PR",
-    "{hook}\n{name}\n{price}／レビュー{rev}件・★{avg}\n{url}\n#PR",
+    "{name}、いま{price}になってました。{why}{unit}\nレビュー{rev}件で★{avg}。ストックが切れそうな人はどうぞ\n{url}\n#PR",
+    "これ値下がりしてました👀\n{name}\n{price}（{why}）{unit}\n★{avg}・レビュー{rev}件\n{url}\n#PR",
+    "{hook}\n{name}\n{price}／レビュー{rev}件・★{avg}{unit}\n{url}\n#PR",
 ]
 X_RANK_TEMPLATES = [   # リンク付き（下書き用）
     "{title}、レビューの件数と評価で並べると1位は{name}でした。\n★{avg}でレビュー{rev}件。2位以下と気になる点も載せてます\n{url}\n#PR",
     "{title}で迷ったら、まずは{name}。\nレビュー{rev}件で★{avg}なので、大きく外すことは少なそうです\n{url}\n#PR",
+]
+X_UNIT_TEMPLATES = [   # 単価の比較（リンクなし）。かいだめ帖の一番の強み
+    "{title}、{label}で比べると一番安いのは{name}でした。\n約{up}円（{amount}）で、レビュー{rev}件。\n量が違う商品は、総額より単価で見ると分かりやすいです\n#PR",
+    "{title}を{label}で並べてみました。\n1位 {name}：約{up}円\n2位 {name2}：約{up2}円\n1単位あたりにすると、けっこう差が出ます\n#PR",
 ]
 X_RANK_NOLINK_TEMPLATES = [   # 自動投稿用（URLなしは投稿料金が安い）
     "{title}、レビューの件数と評価で並べると1位は{name}でした。\n★{avg}でレビュー{rev}件。比較表はプロフィールのリンクからどうぞ📝\n#PR",
@@ -679,10 +759,20 @@ def x_candidates(pages: list[NichePage], deals: list, site: dict, today: date) -
         why = "ここ30日でいちばん安いです" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}安いです"
         hook = "ここ30日でいちばん安くなってました" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}下がってました"
         tpl = X_DEAL_TEMPLATES[(seed + i) % len(X_DEAL_TEMPLATES)]
+        unit = (f"\n{'寄附額' if 'ふるさと納税' in n.get('category', '') else ''}{r.unit.text()}" if r.unit else "")
         out.append({"kind": "deal", "has_link": True, "text": tpl.format(
-            hook=hook, name=short_name(it.name, 30), price=yen(it.price), why=why,
+            hook=hook, name=short_name(it.name, 30), price=yen(it.price), why=why, unit=unit,
             avg=f"{it.review_average:.2f}", rev=f"{it.review_count:,}", url=it.affiliate_url)})
     season = [p for p in pages if p.ranked and _in_season(p, today.month)] or [p for p in pages if p.ranked]
+    with_unit = [p for p in pages if len(p.unit_items) >= 2]
+    if with_unit:   # 単価の投稿を夜の枠の先頭に（リンクなし）
+        p = with_unit[seed % len(with_unit)]
+        a, b = p.unit_items[0], p.unit_items[1]
+        tpl = X_UNIT_TEMPLATES[seed % len(X_UNIT_TEMPLATES)]
+        out.append({"kind": "unit", "has_link": False, "text": tpl.format(
+            title=p.niche["title"].replace("ランキング", "").strip(), label=p.unit_label,
+            name=short_name(a.item.name, 26), up=_upnum(a.unit.price), amount=a.unit.amount_text(),
+            rev=f"{a.item.review_count:,}", name2=short_name(b.item.name, 26), up2=_upnum(b.unit.price))})
     for k in range(min(2, len(season))):
         p = season[(seed + k) % len(season)]
         top = p.ranked[0].item
