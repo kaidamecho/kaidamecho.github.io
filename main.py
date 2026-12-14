@@ -21,6 +21,7 @@ from rakuten_affi.demo import demo_items
 from rakuten_affi.scoring import rank
 from rakuten_affi.site import NichePage, RankedItem, SiteBuilder, dump_json, sns_drafts, x_candidates
 from rakuten_affi.xpost import build_queue
+from rakuten_affi.earnings import theme_signals
 from rakuten_affi.store import Store
 
 ROOT = Path(__file__).resolve().parent
@@ -151,6 +152,10 @@ def main():
     (data_dir / "posts" / f"{today.isoformat()}.txt").write_text(
         sns_drafts(pages, deals, cfg["site"], today), encoding="utf-8")
     dump_json(pages, data_dir / "latest.json")
+    sig_dir = data_dir / "signals"
+    sig_dir.mkdir(parents=True, exist_ok=True)
+    (sig_dir / f"{today.isoformat()}.json").write_text(
+        json.dumps(theme_signals(pages, deals), ensure_ascii=False, indent=1), encoding="utf-8")
     store.close()
 
     # Xの自動投稿の予定表（post_x.py が時間になったら1件ずつ出す）

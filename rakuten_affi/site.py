@@ -11,6 +11,7 @@ from statistics import median
 from .api import Item
 from .scoring import bayes_rating, short_name
 from .unitprice import UNITS, UnitPrice, unit_price
+from .earnings import promo_sort
 
 e = html.escape
 LINK_ATTR = 'target="_blank" rel="nofollow sponsored noopener"'
@@ -727,7 +728,8 @@ def x_candidates(pages: list[NichePage], deals: list, site: dict, today: date) -
     base = site["base_url"].rstrip("/")
     seed = today.toordinal()
     out = []
-    for i, (n, r) in enumerate(deals[:3]):
+    # サイトの順位は料率で変えない。SNSでどれを紹介するかだけ、見込み報酬の高い順にする
+    for i, (n, r) in enumerate(promo_sort(deals)[:3]):
         it = r.item
         why = "ここ30日でいちばん安いです" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}安いです"
         hook = "ここ30日でいちばん安くなってました" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}下がってました"

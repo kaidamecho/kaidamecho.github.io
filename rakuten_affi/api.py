@@ -31,6 +31,7 @@ class Item:
     review_average: float
     review_count: int
     point_rate: int = 1
+    affiliate_rate: float = 0.0   # 楽天APIの affiliateRate（%）。料率アップ中の商品を見つけるのに使う
     postage_free: bool = False
     caption: str = ""
     extra: dict = field(default_factory=dict)
@@ -71,6 +72,7 @@ def normalize_item(raw: dict, affiliate_id: str = "") -> Item:
         review_average=float(raw.get("reviewAverage") or 0),
         review_count=int(raw.get("reviewCount") or 0),
         point_rate=int(raw.get("pointRate") or 1),
+        affiliate_rate=float(raw.get("affiliateRate") or 0),
         postage_free=int(raw.get("postageFlag", 1)) == 0,
         caption=(raw.get("itemCaption") or "")[:300],
     )

@@ -214,3 +214,14 @@ class XClient:
         res = _request(API_URL, json.dumps({"text": text}).encode(),
                        {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"}, "POST")
         return res["data"]["id"]
+
+    def metrics(self, ids: list[str]) -> dict:
+        """投稿の表示回数・いいね等（public_metrics）。読み取りにも料金がかかるので件数を絞って呼ぶ。"""
+        out = {}
+        tok = self.store.access_token()
+        for k in range(0, len(ids), 100):
+            q = urllib.parse.urlencode({"ids": ",".join(ids[k:k + 100]), "tweet.fields": "public_metrics"})
+            res = _request(f"https://api.x.com/2/tweets?{q}", headers={"Authorization": f"Bearer {tok}"})
+            for t in res.get("data", []):
+                out[t["id"]] = t.get("public_metrics", {})
+        return out

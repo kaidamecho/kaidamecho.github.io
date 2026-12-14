@@ -38,6 +38,7 @@ def demo_items(niche: dict, day: date, n: int = 20) -> list[Item]:
     rnd = random.Random(niche["slug"])          # 商品構成はニッチごとに固定
     day_rnd = random.Random(f"{niche['slug']}-{day.isoformat()}")  # 価格は日ごとに揺らす
     base = max(niche.get("min_price", 1000), 1000)
+    rate_rnd = random.Random(niche["slug"] + "-rate")
     items = []
     for i in range(n):
         price0 = int(base * rnd.uniform(1.0, 3.0) / 10) * 10
@@ -55,5 +56,6 @@ def demo_items(niche: dict, day: date, n: int = 20) -> list[Item]:
             review_count=int(rnd.expovariate(1 / 800)) + 5,
             point_rate=rnd.choice([1, 1, 1, 2, 5, 10]),
             postage_free=rnd.random() < 0.7,
+            affiliate_rate=rate_rnd.choice([2.0, 3.0, 3.0, 4.0, 4.0, 4.0, 8.0, 12.0]),
         ))
     return items
