@@ -24,7 +24,7 @@ class ComparisonTemplateTest(unittest.TestCase):
         niche = next(n for n in self.niches if n['slug'] == slug)
         items = demo_items(niche, TODAY)
         if not demo:
-            items = [replace(i, name='商品 <限定> & ' + str(k) + ' 100m×12ロール',
+            items = [replace(i, item_code=f'test:{k}', name='商品 <限定> & ' + str(k) + ' 100m×12ロール',
                              url=f'https://example.invalid/product/{k}',
                              affiliate_url=f'https://example.invalid/affiliate/{k}?a=1&b=2',
                              image_url=f'https://example.invalid/image/{k}.jpg') for k, i in enumerate(items)]
@@ -41,9 +41,8 @@ class ComparisonTemplateTest(unittest.TestCase):
                 self.assertIn('comparison-table', content)
                 self.assertIn('name="robots" content="noindex,nofollow"', content)
                 self.assertIn('src="comparison.js"', content)
-                if p.niche['slug'] in sb.photo_credits:
-                    self.assertIn(f'src="images/{p.niche["slug"]}.jpg"', content)
-                    self.assertIn('イメージ写真', content)
+                self.assertNotIn('src="images/', content)
+                self.assertNotIn('data:image/', content)
                 self.assertEqual(content.count('data-rank="'), len(p.ranked))
                 self.assertEqual(content.count('class="item" id="item'), len(p.ranked))
                 self.assertEqual(content.count('<polyline'), len(p.ranked))
@@ -54,15 +53,16 @@ class ComparisonTemplateTest(unittest.TestCase):
             self.assertEqual(index.count('class="feature-tile feature-'),min(3,len(pages)))
             self.assertIn('class="home-deal-banner" href="deals.html"',index)
             self.assertIn('about.html#photo-credits',index)
+            self.assertIn('商品画像未取得',index)
+            self.assertNotIn('src="images/',index)
+            self.assertNotIn('data:image/',index)
             for p in pages:
                 self.assertIn(f'href="{p.niche["slug"]}.html"',index)
             sb.finish(pages, [])
             self.assertIn('Noto Sans JP', (out / 'style.css').read_text(encoding='utf-8'))
             self.assertIn('data-sort', (out / 'comparison.js').read_text(encoding='utf-8'))
             self.assertTrue((out / 'data' / 'toilet-paper.json').exists())
-            credits=json.loads((out / 'images' / 'credits.json').read_text(encoding='utf-8'))
-            for photo in credits.values():
-                self.assertTrue((out / 'images' / photo['file']).read_bytes().startswith(b'\xff\xd8'))
+            self.assertFalse((out / 'images').exists())
             self.assertIn('CC BY 2.0',sb.about_page())
 
     def test_production_affiliate_and_escaping(self):
@@ -78,6 +78,13 @@ class ComparisonTemplateTest(unittest.TestCase):
                 self.assertIn(r.item.affiliate_url.replace('&', '&amp;'), content)
                 self.assertIn(r.item.image_url, content)
             self.assertIn('rel="nofollow sponsored noopener"', content)
+            actual = p.ranked[0].item
+            self.assertIn(f'<img src="{actual.image_url}"',content)
+            index=sb.index_page([p],0)
+            self.assertIn(f'src="{actual.image_url}"',index)
+            self.assertIn('掲載商品・総合1位',index)
+            self.assertNotIn('src="images/',index)
+            self.assertNotIn('イメージ写真',index)
 
 
 if __name__ == '__main__':

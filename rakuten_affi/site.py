@@ -74,7 +74,7 @@ def _median(xs):
     return s[len(s) // 2] if s else 0
 
 
-def analyze(ranked: list[RankedItem]) -> dict:
+def analyze(ranked: list[RankedItem], donation: bool = False) -> dict:
     """データから「結論（3択）」「こんな人におすすめ」「気になる点」を作る。
     メリットだけでなくデメリットも示す（両面提示）ことで信頼性を上げる。"""
     if not ranked:
@@ -91,9 +91,9 @@ def analyze(ranked: list[RankedItem]) -> dict:
     units = sorted((r for r in ranked if r.unit), key=lambda r: r.unit.price)
     unit_prices = [r.unit.price for r in units]
     if len(units) >= 2 and units[0] is not ranked[0]:
-        picks.append((f"{units[0].unit.label}で安いのは", units[0]))
+        picks.append((f"寄附額{units[0].unit.label}が低いのは" if donation else f"{units[0].unit.label}で安いのは", units[0]))
     elif cheapest is not ranked[0]:
-        picks.append(("安さ重視なら", cheapest))
+        picks.append(("寄附額を抑えたいなら" if donation else "安さ重視なら", cheapest))
     if best_rated not in [p[1] for p in picks]:
         picks.append(("評価重視なら", best_rated))
     elif most_rev not in [p[1] for p in picks]:
@@ -109,11 +109,11 @@ def analyze(ranked: list[RankedItem]) -> dict:
         if it.review_count >= mr * 2:
             w.append("みんなが選んでいる定番を買いたい人")
         if r.unit and len(unit_prices) >= 3 and r.unit.price <= unit_prices[max(0, len(unit_prices) // 3 - 1)]:
-            w.append(f"{r.unit.label}の値段で選びたい人（単価が安い）")
+            w.append(f"寄附額あたりの量で選びたい人（{r.unit.label}が低い）" if donation else f"{r.unit.label}の値段で選びたい人（単価が安い）")
         if it.point_rate >= 5:
             w.append("ポイントを重視する人")
         if r.is_lowest or r.drop_rate >= 0.05:
-            w.append("今が買い時（過去30日で安い水準）")
+            w.append("寄附額が過去30日で低い水準" if donation else "今が買い時（過去30日で安い水準）")
         if not w:
             w.append("上位の中でバランスの良いものを選びたい人")
 
@@ -129,7 +129,7 @@ def analyze(ranked: list[RankedItem]) -> dict:
             c.append("上位の中では価格が高め")
         hist = [p for _, p in r.history]
         if len(hist) >= 3 and max(hist) > min(hist) * 1.15:
-            c.append("価格の変動が大きい（安い日を狙うのがおすすめ）")
+            c.append("寄附額の変動が大きい（申し込み前に確認を）" if donation else "価格の変動が大きい（安い日を狙うのがおすすめ）")
         if not c:
             c.append("データ上の目立った弱点はなし。内容量・発送時期は商品ページで確認を")
         who[id(r)], cons[id(r)] = w, c
@@ -223,14 +223,22 @@ class SiteBuilder:
     def author_ld(self) -> dict:
         return {"@type": "Person", "name": self.site.get("author") or self.site["name"], "url": f"{self.base}/about.html"}
 
-    def category_photo(self, slug: str) -> str:
-        info = self.photo_credits.get(slug)
-        if not info:
+    def product_image(self, item) -> str:
+        """Only display a product image URL supplied alongside the same real listing."""
+        url = item.image_url or ''
+        return url if not self.demo and not item.item_code.startswith('demo:') and url.startswith('https://') else ''
+
+    def representative(self, page: NichePage):
+        """Prefer the highest-ranked listing that actually has a product image."""
+        return next(((i,r.item) for i,r in enumerate(page.ranked,1) if self.product_image(r.item)), (None,None))
+
+    def category_photo(self, page: NichePage) -> str:
+        rank, item = self.representative(page)
+        if item is None:
             return ''
-        return (f'<figure class="category-photo"><img src="images/{e(info["file"])}" alt="{e(info["alt"])}" '
-                'width="270" height="144" decoding="async">'
-                f'<figcaption>イメージ写真 <a href="{e(info["source"])}">{e(info["author"])}</a> ／ '
-                f'<a href="{e(info["license_url"])}">{e(info["license"])}</a><span class="sr-only">。{e(info["modification"])}</span></figcaption></figure>')
+        return (f'<figure class="category-photo"><a href="#item{rank}" aria-label="総合{rank}位の商品詳細">'
+                f'<img src="{e(self.product_image(item))}" alt="{e(item.name)}" width="270" height="270" decoding="async"></a>'
+                f'<figcaption>楽天市場の掲載商品（総合{rank}位）<br>{e(short_name(item.name, 68))}</figcaption></figure>')
 
     # ---------- 共通レイアウト ----------
     def layout(self, title: str, body: str, desc: str = "", path: str = "", ld: list | None = None) -> str:
@@ -298,7 +306,9 @@ class SiteBuilder:
             ut = f"、{utext(r, np, amount=False)}" if r.unit else ""
             parts.append(f"{label.replace('（総合1位）', '')}「{short_name(it.name, 40)}」"
                          f"（{yen(it.price)}{ut}、評価{it.review_average:.2f}、レビュー{it.review_count:,}件）")
-        how = "レビュー件数・評価・価格推移" + ("・1単位あたりの値段" if np.unit_items else "")
+        donation = "ふるさと納税" in n.get("category", "")
+        how = ("レビュー件数・評価・寄附額の推移" + ("・1単位あたりの寄附額" if np.unit_items else "")) if donation else \
+              ("レビュー件数・評価・価格推移" + ("・1単位あたりの値段" if np.unit_items else ""))
         return (f"{self.dstr}時点で、楽天市場の「{n['keyword']}」を{how}で比較した結果、"
                 + "、".join(parts) + "です。")
 
@@ -306,7 +316,7 @@ class SiteBuilder:
     def niche_page(self, np: NichePage, pages: list[NichePage]) -> str:
         n = np.niche
         title = f"{n['title']}｜おすすめTOP{len(np.ranked)}【{self.today.year}年{self.today.month}月】"
-        an = analyze(np.ranked)
+        an = analyze(np.ranked, "ふるさと納税" in np.niche.get("category", ""))
         pos = {id(r): i for i, r in enumerate(np.ranked, 1)}
 
         rows, cards = [], []
@@ -325,9 +335,10 @@ class SiteBuilder:
             return raw_name
 
         def product_photo(r):
-            if self.demo or not r.item.image_url:
+            url = self.product_image(r.item)
+            if not url:
                 return '<span class="no-photo" aria-label="商品画像なし">画像<br>なし</span>'
-            return f'<img class="product-photo" src="{e(r.item.image_url)}" alt="" width="62" height="70" loading="lazy">'
+            return f'<img class="product-photo" src="{e(url)}" alt="" width="62" height="70" loading="lazy">'
 
         def price_html(price):
             return f'<span class="price-value num">{price:,}<span class="currency">円</span></span>'
@@ -343,7 +354,7 @@ class SiteBuilder:
             if r.is_lowest:
                 signals.append((" signal-low", "30日最安"))
             elif r.drop_rate >= 0.05:
-                signals.append((" signal-low", f"30日平均より{r.drop_rate:.0%}安い"))
+                signals.append((" signal-low", f"30日平均より{r.drop_rate:.0%}{'低い' if donation else '安い'}"))
             if it.point_rate > 1:
                 signals.append(("", f"ポイント{it.point_rate}倍"))
             signal_markup = "".join(f'<span class="signal{cl}">{e(label)}</span>' for cl, label in signals)
@@ -383,23 +394,44 @@ class SiteBuilder:
         pts = n.get("points", [])
         points_html = ("<ul class=\"points\">" + "".join(f"<li>{e(p)}</li>" for p in pts) + "</ul>") if pts else ""
         memo = f'<p class="memo">{e(n["comment"])}</p>' if n.get("comment") else ""
+        low = "低い" if donation else "安い"
         ufaq = []
         if np.unit_items:
             b = np.unit_items[0]
-            ufaq = [[f"{np.unit_label}で一番安いのは？",
-                     f"{self.dstr}時点では「{short_name(b.item.name, 40)}」が{utext(b, np)}で最も安く、"
-                     f"レビューは{b.item.review_count:,}件・評価{b.item.review_average:.2f}です。値段は毎日変わるため、購入前に商品ページで確認してください。"]]
+            ufaq = [[f"{np.unit_label}で一番{low}のは？",
+                     f"{self.dstr}時点では「{short_name(b.item.name, 40)}」が{utext(b, np)}で最も{low}、"
+                     f"レビューは{b.item.review_count:,}件・評価{b.item.review_average:.2f}です。"
+                     + ("寄附額や内容は変わることがあるため、申し込み前に商品ページで確認してください。" if donation
+                        else "値段は毎日変わるため、購入前に商品ページで確認してください。")]]
         faq = [*ufaq, *n.get("faq", []),
                ["ランキングはどうやって決めている？",
                 f"楽天市場で「{n['keyword']}」を検索し、レビュー{n.get('min_reviews', 0)}件以上の商品を、レビュー件数（売れ筋度）・件数で補正した平均評価・送料無料・ポイント倍率で点数化しています。広告費で順位は変わりません。"],
-               ["一番安く買うタイミングは？",
-                "楽天は「お買い物マラソン」「スーパーSALE」「5と0のつく日」にポイント倍率が上がる場合があります。最新の開催・適用条件は楽天市場で確認してください。"]]
+               (["申し込むタイミングは？",
+                 "その年の控除の対象になるのは12月31日までの寄附です。年末は申し込みが集中し、発送も遅れやすいので早めが安心です。"
+                 "なお、2025年10月からポータルサイトによるふるさと納税へのポイント付与はなくなりました（カード決済のポイントは別）。"]
+                if donation else
+                ["一番安く買うタイミングは？",
+                 "楽天は「お買い物マラソン」「スーパーSALE」「5と0のつく日」にポイント倍率が上がる場合があります。最新の開催・適用条件は楽天市場で確認してください。"])]
         faq_html = "".join(f"<details><summary>{e(q)}</summary><p>{e(a)}</p></details>" for q, a in faq)
         drops = sum(1 for r in np.ranked if r.is_lowest or r.drop_rate >= 0.05)
         related = [q for q in pages if q is not np and q.niche["category"] == n["category"]]
         related += [q for q in pages if q is not np and q not in related]
         answer = self.answer_text(np, an)
         unit_html = ""
+        compare_html = ""
+        other = next((q for q in pages if q.niche["slug"] == n.get("compare_with")), None)
+        if donation and np.unit_items and other and other.unit_items and other.niche.get("unit") == n.get("unit"):
+            ul = UNITS[n["unit"]]["label"]
+            mine = median(r.unit.price for r in np.unit_items)
+            buy = median(r.unit.price for r in other.unit_items)
+            compare_html = (f'<h2 id="compare-buy">楽天で買う場合と比べる</h2>'
+                            f'<div class="unit-scroll" role="region" aria-labelledby="compare-buy" tabindex="0"><table class="unit-table"><thead><tr>'
+                            f'<th scope="col"></th><th scope="col">{e(ul)}（中央値）</th><th scope="col">最も低い</th><th scope="col">件数</th></tr></thead><tbody>'
+                            f'<tr><th scope="row">この返礼品（寄附額）</th><td class="num">約{_upnum(mine)}円</td><td class="num">約{_upnum(np.unit_items[0].unit.price)}円</td><td class="num">{len(np.unit_items)}</td></tr>'
+                            f'<tr><th scope="row"><a href="{e(other.niche["slug"])}.html">楽天で買う場合（価格）</a></th><td class="num">約{_upnum(buy)}円</td><td class="num">約{_upnum(other.unit_items[0].unit.price)}円</td><td class="num">{len(other.unit_items)}</td></tr>'
+                            f'</tbody></table></div>'
+                            f'<p class="meta">量の目安として並べています。寄附額は商品の代金ではなく、自己負担額や控除の上限は収入・家族構成などで変わります。'
+                            f'寄附の前に、各ポータルサイトの控除上限シミュレーションで確認してください。</p>')
         unit_link = ""
         if has_unit:
             urows = "".join(
@@ -407,7 +439,7 @@ class SiteBuilder:
                 f'<td class="num">約{_upnum(r.unit.price)}円</td><td class="num">{e(r.unit.amount_text())}</td>'
                 f'<td class="num">{yen(r.item.price)}</td><td class="num">{r.item.review_count:,}件</td></tr>'
                 for k, r in enumerate(np.unit_items[:5], 1))
-            unit_html = (f'<h2 id="unit-ranking">{e(np.unit_label)}が安い順</h2>'
+            unit_html = (f'<h2 id="unit-ranking">{e(np.unit_label)}が{low}順</h2>'
                          f'<p class="meta">商品名から総量を推定した掲載商品の上位{min(5,len(np.unit_items))}件。内容量や仕様が異なる場合があるため、商品ページでご確認ください。</p>'
                          f'<div class="unit-scroll" role="region" aria-labelledby="unit-ranking" tabindex="0"><table class="unit-table"><thead><tr><th scope="col">順</th><th scope="col">商品</th><th scope="col">{e(np.unit_label)}</th><th scope="col">量</th><th scope="col">{price_label}</th><th scope="col">レビュー</th></tr></thead>'
                          f'<tbody>{urows}</tbody></table></div>')
@@ -416,8 +448,8 @@ class SiteBuilder:
                         f'<span class="typical-value">掲載単価の中央値 <b>約{_upnum(median(r.unit.price for r in np.unit_items))}円</b></span>') if unit_best else ''
         unit_col = '<col class="unit-col">' if has_unit else ''
         unit_th = f'<th scope="col" role="columnheader">{e(np.unit_label)}<br><span class="muted">商品名から算出</span></th>' if has_unit else ''
-        unit_option = f'<option value="unit">{e(np.unit_label)}が安い順</option>' if has_unit else ''
-        sort_options = [('rank', '総合順位'), ('price', f'{price_label}が安い順')] + ([('unit', '単価が安い順')] if has_unit else []) + [('rating', '評価が高い順'), ('reviews', 'レビューが多い順')]
+        unit_option = f'<option value="unit">{e(np.unit_label)}が{low}順</option>' if has_unit else ''
+        sort_options = [('rank', '総合順位'), ('price', f'{price_label}が{low}順')] + ([('unit', f'単価が{low}順')] if has_unit else []) + [('rating', '評価が高い順'), ('reviews', 'レビューが多い順')]
         sort_tabs = ''.join(f'<button type="button" data-sort="{key}" aria-pressed="{"true" if key == "rank" else "false"}">{e(label)}</button>' for key, label in sort_options)
         unit_explain = ' 単価は商品名の内容量から推定しています。算出できない商品は「算出不可」と表示します。' if has_unit else ''
         title_display = n['title'].replace('人気ランキング', '').replace('ランキング', '').strip() + (' 寄附額比較' if donation else ' 価格比較')
@@ -430,12 +462,12 @@ class SiteBuilder:
  <h1>{e(title_display)}</h1>
  <div class="article-meta"><span>{source_label}</span><span><time datetime="{self.today.isoformat()}">{self.dstr}</time> 更新</span><a href="#method">集計方法</a><a href="about.html">{e(author)}</a></div>
  </div>
- {self.category_photo(n['slug'])}
+ {self.category_photo(np)}
  <div class="comparison-head-disclosure">{self.disclose()}</div>
 </section>
 <p class="answer-line"><b>要点</b>{e(answer)}</p>
 <div class="summary-strip"><span>掲載 <b>{rank_count}</b> 件</span><span>最安{price_label} <b>{yen(cheapest.item.price)}</b></span>{unit_summary}</div>
-<div class="comparison-bar"><h2 id="ranking">商品一覧</h2><div class="sort-controls" hidden><span class="sort-label">表示順</span><div class="sort-tabs" role="group" aria-label="表示順">{sort_tabs}</div><label class="select-label" for="comparison-sort">並べ替え</label><select id="comparison-sort"><option value="rank">総合順位</option><option value="price">{price_label}が安い順</option>{unit_option}<option value="rating">評価が高い順</option><option value="reviews">レビューが多い順</option></select></div><span class="sr-only" id="sort-status" role="status"></span></div>
+<div class="comparison-bar"><h2 id="ranking">商品一覧</h2><div class="sort-controls" hidden><span class="sort-label">表示順</span><div class="sort-tabs" role="group" aria-label="表示順">{sort_tabs}</div><label class="select-label" for="comparison-sort">並べ替え</label><select id="comparison-sort"><option value="rank">総合順位</option><option value="price">{price_label}が{low}順</option>{unit_option}<option value="rating">評価が高い順</option><option value="reviews">レビューが多い順</option></select></div><span class="sr-only" id="sort-status" role="status"></span></div>
 <div class="table-wrap"><table class="comparison-table{' no-unit' if not has_unit else ''}" role="table" aria-labelledby="ranking">
  <colgroup><col class="rank-col"><col class="product-col"><col class="price-col">{unit_col}<col class="review-col"><col class="action-col"></colgroup>
  <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">総合<br>順位</th><th scope="col" role="columnheader">商品名・ショップ</th><th scope="col" role="columnheader">{price_label}</th>{unit_th}<th scope="col" role="columnheader">評価・件数</th><th scope="col" role="columnheader">販売先</th></tr></thead>
@@ -444,6 +476,7 @@ class SiteBuilder:
 <p class="table-note">掲載時点の情報です。価格、送料、在庫、ポイントは購入前に販売ページでご確認ください。{unit_explain} 並べ替えても総合順位の数字は変わりません。</p>
 <nav class="section-links" aria-label="記事内の項目">{unit_link}<a href="#history">価格推移・商品詳細</a><a href="#guide">選ぶときの注意点</a><a href="#method">集計方法</a><a href="#faq">よくある質問</a></nav>
 <div class="below-grid"><div class="below-main">
+ {compare_html}
  {unit_html}
  <h2 id="history">価格推移・商品詳細</h2>
  <p class="meta">各商品の価格記録と集計に使った数値。詳細を開くと確認できます。</p>
@@ -493,9 +526,9 @@ class SiteBuilder:
 
     def theme_row(self, p: NichePage) -> str:
         top = p.ranked[0].item
-        photo = self.photo_credits.get(p.niche['slug'])
-        image = (f'<span class="theme-photo"><img src="images/{e(photo["file"])}" alt="" loading="lazy" width="82" height="58"><small>イメージ</small></span>'
-                 if photo else f'<img src="{e(top.image_url)}" alt="" loading="lazy">')
+        url = self.product_image(top)
+        image = (f'<span class="theme-photo"><img src="{e(url)}" alt="" loading="lazy" width="82" height="58"></span>'
+                 if url else '<span class="no-photo" aria-label="商品画像未取得">画像<br>未取得</span>')
         return (f'<a class="row theme-row" href="{e(p.niche["slug"])}.html">{image}'
                 f'<div><b>{e(p.niche["title"])}</b><small>1位：{e(short_name(top.name, 44))}（{yen(top.price)}）</small></div>'
                 f'<span class="go">TOP{len(p.ranked)}を見る ›</span></a>')
@@ -508,8 +541,11 @@ class SiteBuilder:
                 if r.drop_rate >= threshold or r.is_lowest:
                     deals.append((np.niche, r))
         deals.sort(key=lambda x: x[1].drop_rate, reverse=True)
+        def deal_photo(item):
+            url = self.product_image(item)
+            return f'<img src="{e(url)}" alt="" loading="lazy">' if url else '<span class="no-photo" aria-label="商品画像未取得">画像<br>未取得</span>'
         rows = "".join(
-            f'<a class="row" href="{e(r.item.affiliate_url)}" {LINK_ATTR}><img src="{e(r.item.image_url)}" alt="" loading="lazy">'
+            f'<a class="row" href="{e(r.item.affiliate_url)}" {LINK_ATTR}>{deal_photo(r.item)}'
             f'<div><b>{e(short_name(r.item.name, 44))}</b><small>{e(n["title"])} ／ <span class="num">{yen(r.item.price)}</span>{(" ／ " + e(r.unit.text())) if r.unit else ""}</small></div>'
             f'<span class="off">{"30日最安" if r.drop_rate < 0.01 else f"−{r.drop_rate:.0%}"}</span></a>'
             for n, r in deals[:40])
@@ -529,7 +565,7 @@ class SiteBuilder:
             cats.setdefault(p.niche["category"], []).append(p)
         n_items = sum(len(p.ranked) for p in pages)
         # A seasonal editorial feature plus a complete, searchable-by-category directory.
-        # Category photographs are always labeled as illustrations, never specific product photos.
+        # The image always belongs to a listed product; category-level minimums remain separately labeled.
         category_order = ['日用品まとめ買い', 'ベビー', 'ペット', 'ふるさと納税', '季節イベント', 'ギフト']
         ordered_cats = sorted(cats, key=lambda cat: category_order.index(cat) if cat in category_order else len(category_order))
         directory = [p for cat in ordered_cats for p in cats[cat]]
@@ -545,12 +581,13 @@ class SiteBuilder:
             return titles.get(p.niche['slug'], p.niche['title'].replace('ランキング','').strip())
 
         def home_image(p, featured=False, primary=False):
-            photo = self.photo_credits.get(p.niche['slug'])
-            if not photo:
-                return '<span class="home-photo-fallback" aria-hidden="true"></span>'
+            rank, item = self.representative(p)
+            if item is None:
+                return '<div class="home-product-picture no-product-picture"><span>商品画像未取得</span></div>'
             priority = 'loading="eager" fetchpriority="high"' if primary else ('loading="eager"' if featured else 'loading="lazy"')
-            return (f'<img class="home-image" src="images/{e(photo["file"])}" alt="" '
-                    f'width="700" height="460" {priority} decoding="async">')
+            return (f'<div class="home-product-picture"><img class="home-image" src="{e(self.product_image(item))}" alt="{e(item.name)}" '
+                    f'width="300" height="300" {priority} decoding="async">'
+                    f'<span class="home-product-caption">掲載商品・総合{rank}位</span></div>')
 
         def price_info(p):
             amount = min(r.item.price for r in p.ranked)
@@ -563,10 +600,9 @@ class SiteBuilder:
             subtitle = '今月の比較' if p in in_season else 'まとめ買いをチェック'
             feature_tiles.append(f'''
 <a class="feature-tile feature-{i+1}" href="{e(p.niche['slug'])}.html">
-  {home_image(p, featured=True, primary=i==0)}<div class="feature-shade"></div>
+  {home_image(p, featured=True, primary=i==0)}
   <div class="feature-copy"><span class="feature-category">{e(p.niche['category'])} · {e(subtitle)}</span>
    <strong>{e(home_name(p))}</strong><span class="feature-price">掲載最安{label} <b class="num">{cheapest}</b> <span class="feature-arrow" aria-hidden="true">→</span></span></div>
-  <span class="feature-image-note">イメージ写真</span>
 </a>''')
         cards = []
         anchors = {cat: f'category-{i+1}' for i, cat in enumerate(ordered_cats)}
@@ -577,7 +613,7 @@ class SiteBuilder:
                 unit = (f'<span class="home-unit">{e(p.unit_label)} <b>約{_upnum(p.unit_items[0].unit.price)}円〜</b></span>' if p.unit_items else '')
                 id_attr = f' id="{anchors[cat]}"' if i == 0 else ''
                 cards.append(f'''
-<a class="home-card"{id_attr} href="{e(p.niche['slug'])}.html"><div class="home-card-photo">{home_image(p)}<span class="home-image-label">イメージ</span></div>
+<a class="home-card"{id_attr} href="{e(p.niche['slug'])}.html"><div class="home-card-photo">{home_image(p)}</div>
  <div class="home-card-copy"><span class="home-category-label">{e(cat)}</span><h3>{e(home_name(p))}<span aria-hidden="true" class="home-card-arrow">↗</span></h3>
  <div class="home-card-data"><span class="home-min">掲載最安{label} <b class="num">{cheapest}</b></span>{unit}</div>
  <span class="home-card-count">{len(p.ranked)}商品を比較</span></div></a>''')
@@ -591,15 +627,15 @@ class SiteBuilder:
 </section>
 <section class="home-feature" aria-labelledby="feature-heading"><div class="home-section-line"><h2 id="feature-heading"><span>{month}月</span> 今月のピックアップ</h2><a href="#home-directory">すべての比較を見る →</a></div>
  <div class="feature-grid feature-count-{len(featured)}">{''.join(feature_tiles)}</div>
- <p class="home-credit">掲載写真はカテゴリのイメージです。<a href="about.html#photo-credits">写真の出典・ライセンス</a></p>
+ <p class="home-credit">{'デモでは実商品画像を取得していません。' if self.demo else '商品画像は楽天市場の掲載商品です。最安価格はテーマ全体の集計値です。'}<a href="about.html#photo-credits">画像の出典</a></p>
 </section>
 <a class="home-deal-banner" href="deals.html"><div class="home-deal-text"><small>毎朝更新 ／ 価格記録から抽出</small><strong>今日の値下がり・最安値</strong></div><div class="home-deal-number"><b>{deal_count}</b><span>件</span></div><span class="home-deal-link">値下がり一覧へ <span aria-hidden="true">→</span></span></a>
 <section class="home-directory" id="home-directory" aria-labelledby="directory-heading">
- <div class="home-section-line"><h2 id="directory-heading">写真から比較ページを探す</h2><span>{len(pages)}テーマ</span></div>
+ <div class="home-section-line"><h2 id="directory-heading">商品カテゴリから探す</h2><span>{len(pages)}テーマ</span></div>
  <nav class="home-filter" aria-label="比較カテゴリ">{filters}</nav>
  <div class="home-card-grid">{''.join(cards)}</div>
 </section>
-<div class="home-policy"><p>掲載データは楽天市場の公開情報をもとに集計しています。写真は商品そのものではありません。</p><a href="about.html">データ・広告・写真素材について →</a></div>'''
+<div class="home-policy"><p>掲載情報・画像は楽天ウェブサービスの取得データを使用します。デモの商品・価格は架空です。</p><a href="about.html">データ・広告・画像について →</a></div>'''
         ld = [{"@context": "https://schema.org", "@type": "WebSite", "name": self.site["name"], "url": f"{self.base}/",
                "description": self.site["description"], "inLanguage": "ja"}]
         return self.layout(self.site["name"], body, path="index.html", ld=ld)
@@ -618,14 +654,14 @@ class SiteBuilder:
 <h2>掲載情報について</h2>
 <p>価格・在庫・ポイント倍率は取得時点のもので、変動することがあります。購入前に必ず販売ページでご確認ください。</p>
 <h2 id="photo-credits">写真素材について</h2>
-<p>カテゴリのイメージ写真は、比較対象の商品そのものではありません。写真提供者や写真に写るものが本サイト・商品を推奨しているという意味ではありません。</p>
-<ul class="photo-credits">{credits}</ul>
+<p>商品画像は楽天ウェブサービスから対象商品とともに取得した画像URLを使用します。画像がない場合は別商品の写真やイメージ素材で補わず、未取得と表示します。</p>
+<details><summary>旧デザインの写真素材出典（現在は掲載していません）</summary><ul class="photo-credits">{credits}</ul></details>
 </div>"""
         return self.layout("このサイトについて", body, path="about.html")
 
     # ---------- LLM向けの出力 ----------
     def niche_markdown(self, np: NichePage) -> str:
-        n, an = np.niche, analyze(np.ranked)
+        n, an = np.niche, analyze(np.ranked, "ふるさと納税" in np.niche.get("category", ""))
         lines = [f"# {n['title']}（{self.dstr}更新）", "",
                  f"> {self.answer_text(np, an)}", "",
                  f"出典: 楽天市場の公開データを{self.site['name']}が毎日集計。広告（楽天アフィリエイト）を含みます。",
@@ -637,7 +673,8 @@ class SiteBuilder:
             lines.append(f"| {i} | {short_name(it.name, 60)} | {it.price} | {_upnum(r.unit.price) if r.unit else '-'} | {it.review_average:.2f} | {it.review_count} | "
                          f"{'はい' if it.postage_free else 'いいえ'} | {'はい' if r.is_lowest else 'いいえ'} |")
         if np.unit_items:
-            lines += ["", f"## {np.unit_label}が安い順（商品名の量から計算）", ""]
+            low = "低い" if "ふるさと納税" in n.get("category", "") else "安い"
+            lines += ["", f"## {np.unit_label}が{low}順（商品名の量から計算）", ""]
             lines += [f"{k}. {short_name(r.item.name, 60)}：{utext(r, np)}、{r.item.price}円、レビュー{r.item.review_count}件"
                       for k, r in enumerate(np.unit_items[:5], 1)]
         if n.get("points"):
@@ -682,11 +719,8 @@ class SiteBuilder:
         (self.out / "robots.txt").write_text(f"{robots}User-agent: *\nAllow: /\n\nSitemap: {self.base}/sitemap.xml\n", encoding="utf-8")
         for source, destination in [('comparison.css', 'style.css'), ('comparison.js', 'comparison.js')]:
             (self.out / destination).write_text((ASSETS / source).read_text(encoding="utf-8"), encoding="utf-8")
-        photo_out = self.out / 'images'
-        photo_out.mkdir(exist_ok=True)
-        for info in self.photo_credits.values():
-            (photo_out / info['file']).write_bytes((PHOTO_ASSETS / info['file']).read_bytes())
-        (photo_out / 'credits.json').write_bytes((PHOTO_ASSETS / 'credits.json').read_bytes())
+        # Retired stock-photo sources are kept in the project for attribution/history,
+        # but are no longer copied into generated sites. Real listing images use their API URLs.
         (self.out / ".nojekyll").write_text("", encoding="utf-8")
 
 
@@ -714,7 +748,7 @@ X_RANK_TEMPLATES = [   # リンク付き（下書き用）
     "{title}で迷ったら、まずは{name}。\nレビュー{rev}件で★{avg}なので、大きく外すことは少なそうです\n{url}\n#PR",
 ]
 X_UNIT_TEMPLATES = [   # 単価の比較（リンクなし）。かいだめ帖の一番の強み
-    "{title}、{label}で比べると一番安いのは{name}でした。\n約{up}円（{amount}）で、レビュー{rev}件。\n量が違う商品は、総額より単価で見ると分かりやすいです\n#PR",
+    "{title}、{label}で比べると一番{low}のは{name}でした。\n約{up}円（{amount}）で、レビュー{rev}件。\n量が違う商品は、総額より単価で見ると分かりやすいです\n#PR",
     "{title}を{label}で並べてみました。\n1位 {name}：約{up}円\n2位 {name2}：約{up2}円\n1単位あたりにすると、けっこう差が出ます\n#PR",
 ]
 X_RANK_NOLINK_TEMPLATES = [   # 自動投稿用（URLなしは投稿料金が安い）
@@ -731,8 +765,12 @@ def x_candidates(pages: list[NichePage], deals: list, site: dict, today: date) -
     # サイトの順位は料率で変えない。SNSでどれを紹介するかだけ、見込み報酬の高い順にする
     for i, (n, r) in enumerate(promo_sort(deals)[:3]):
         it = r.item
-        why = "ここ30日でいちばん安いです" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}安いです"
-        hook = "ここ30日でいちばん安くなってました" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}下がってました"
+        if "ふるさと納税" in n.get("category", ""):   # 返礼品は「安い」と書かない
+            why = "寄附額がここ30日でいちばん低いです" if r.is_lowest else f"寄附額が30日平均より{r.drop_rate:.0%}低いです"
+            hook = "寄附額がここ30日でいちばん下がってました" if r.is_lowest else f"寄附額が30日平均より{r.drop_rate:.0%}下がってました"
+        else:
+            why = "ここ30日でいちばん安いです" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}安いです"
+            hook = "ここ30日でいちばん安くなってました" if r.is_lowest else f"30日平均より{r.drop_rate:.0%}下がってました"
         tpl = X_DEAL_TEMPLATES[(seed + i) % len(X_DEAL_TEMPLATES)]
         unit = (f"\n{'寄附額' if 'ふるさと納税' in n.get('category', '') else ''}{r.unit.text()}" if r.unit else "")
         out.append({"kind": "deal", "has_link": True, "text": tpl.format(
@@ -746,7 +784,7 @@ def x_candidates(pages: list[NichePage], deals: list, site: dict, today: date) -
         tpl = X_UNIT_TEMPLATES[seed % len(X_UNIT_TEMPLATES)]
         out.append({"kind": "unit", "has_link": False, "text": tpl.format(
             title=p.niche["title"].replace("ランキング", "").strip(), label=p.unit_label,
-            name=short_name(a.item.name, 26), up=_upnum(a.unit.price), amount=a.unit.amount_text(),
+            low="低い" if "ふるさと納税" in p.niche.get("category", "") else "安い", name=short_name(a.item.name, 26), up=_upnum(a.unit.price), amount=a.unit.amount_text(),
             rev=f"{a.item.review_count:,}", name2=short_name(b.item.name, 26), up2=_upnum(b.unit.price))})
     for k in range(min(2, len(season))):
         p = season[(seed + k) % len(season)]
@@ -783,7 +821,7 @@ def sns_drafts(pages: list[NichePage], deals: list, site: dict, today: date) -> 
     slots = ["朝", "昼", "夜"]
     uniq = [q for i, q in enumerate(picked) if all(q is not x for x in picked[:i])]
     for k, p in enumerate(uniq):
-        an = analyze(p.ranked)
+        an = analyze(p.ranked, "ふるさと納税" in p.niche.get("category", ""))
         kw = [t for t in p.niche["keyword"].split() if not t.isdigit() and t not in ("送料無料",)][:2]
         tags = " ".join(f"#{t}" for t in dict.fromkeys([*kw, p.niche["category"].replace(" ", ""), "楽天ROOM"]))
         out.append(f"【{slots[k % 3]}】コレクション名：{p.niche['title'].replace('ランキング', '').strip()}")
