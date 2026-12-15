@@ -14,3 +14,4 @@ sns/
 
 # 成果レポート（楽天のCSV・改善レポート。報酬額を含むので公開しない）
 reports/
+data/rakuten_portal_notice.md

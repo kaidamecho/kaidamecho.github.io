@@ -1,0 +1,42 @@
+# 楽天ウェブサービスの管理画面（キーを作る画面）の再開を毎日見張る。
+# 再開した・公式ブログに新しいお知らせが出た、のどちらかで Issue を作る（GitHub からメールが届く）。
+# 楽天のキーを Secrets に登録したら、この見張りは何もしなくなる。
+name: watch-rakuten
+on:
+  schedule:
+    - cron: "0 0 * * *"   # 毎日 9:00 JST
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEYS: ${{ secrets.RAKUTEN_APPLICATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEYS != 'true'
+      - uses: actions/setup-python@v5
+        if: env.HAS_KEYS != 'true'
+        with:
+          python-version: "3.12"
+      - id: check
+        if: env.HAS_KEYS != 'true'
+        run: python watch_rakuten.py
+      - if: env.HAS_KEYS != 'true' && steps.check.outputs.notify == 'true'
+        run: gh issue create --title "楽天ウェブサービスの管理画面に動きがありました" --body-file data/rakuten_portal_notice.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: env.HAS_KEYS != 'true'
+        run: |
+          rm -f data/rakuten_portal_notice.md
+          git config user.name "kaidamecho"
+          git config user.email "368549291+kaidamecho@users.noreply.github.com"
+          git add data/rakuten_portal.json
+          git commit -m "楽天ウェブサービスの見張りの記録 $(date +%F)" || exit 0
+          git pull --rebase
+          git push
