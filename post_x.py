@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+from rakuten_affi import xlearn  # noqa: E402
 from rakuten_affi.xpost import TokenStore, XClient, build_queue, check_post, text_key  # noqa: E402
 
 JST = timezone(timedelta(hours=9))
@@ -41,7 +42,7 @@ def load_env():
                 os.environ.setdefault(k.strip(), v.strip().strip('"'))
 
 
-def load_tips(today: date) -> list[str]:
+def load_tips(today: date) -> list[dict]:
     data = json.loads((ROOT / "x_tips.json").read_text(encoding="utf-8"))
     out = []
     for t in data["tips"]:
@@ -50,8 +51,48 @@ def load_tips(today: date) -> list[str]:
         if t.get("until") and today > date.fromisoformat(t["until"]):
             continue
         out.append(t)
-    out.sort(key=lambda t: 0 if t.get("until") else 1)   # 期限つき（季節もの）を先に
-    return [t["text"] for t in out]
+    return out
+
+
+def tip_items(today: date, posted: list[dict] | None = None, metrics: dict | None = None) -> list[dict]:
+    """予定表に入れる役立ち投稿。反応のよい話題を先に、問いかけで終えるかは xlearn が決める。"""
+    an = xlearn.analyze(posted or [], metrics if metrics is not None else load_metrics())
+    ask = xlearn.use_ask(an, today)
+    return [{"text": xlearn.with_ask(t, ask), "topic": t.get("topic", "その他"),
+             "ask": bool(ask and t.get("ask")), "base_key": text_key(t["text"])}
+            for t in xlearn.order_tips(load_tips(today), an)]
+
+
+METRICS_PATH = ROOT / "data" / "posts" / "metrics.json"
+
+
+def load_metrics() -> dict:
+    return json.loads(METRICS_PATH.read_text(encoding="utf-8")) if METRICS_PATH.exists() else {}
+
+
+def collect_metrics(posted: list[dict], now: datetime, live: bool) -> int:
+    """24時間後・72時間後の反応を取って metrics.json に足す。"""
+    metrics = load_metrics()
+    ids = xlearn.due_for_metrics(posted, metrics, now)
+    if not ids:
+        print("反応を取る投稿はありません")
+        return 0
+    if not live:
+        print(f"反応を取る予定：{len(ids)}件（確認のみ）")
+        return 0
+    store = make_store()
+    if store is None:
+        print("Xの鍵がないので反応を取れません", file=sys.stderr)
+        return 1
+    try:
+        got = XClient(store).metrics(ids)
+    except Exception as e:   # 取れなくても投稿には影響させない
+        print(f"反応を取れませんでした：{e}", file=sys.stderr)
+        return 0
+    METRICS_PATH.write_text(json.dumps(xlearn.merge_metrics(metrics, got, posted, now), ensure_ascii=False, indent=1),
+                            encoding="utf-8")
+    print(f"反応を記録しました：{len(got)}件")
+    return 0
 
 
 def load_posted(path: Path) -> list[dict]:
@@ -66,7 +107,7 @@ def recent_keys(posted: list[dict], today: date, days: int = 21) -> set[str]:
 def get_queue(today: date, xcfg: dict, posted: list[dict], qpath: Path) -> list[dict]:
     if qpath.exists():
         return json.loads(qpath.read_text(encoding="utf-8"))
-    q = build_queue(today, xcfg, [], load_tips(today), recent_keys(posted, today))
+    q = build_queue(today, xcfg, [], tip_items(today, posted), recent_keys(posted, today))
     qpath.parent.mkdir(parents=True, exist_ok=True)
     qpath.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
     return q
@@ -87,6 +128,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--at", help="時刻を指定して試す（例 12:30）。確認用")
+    ap.add_argument("--metrics", action="store_true", help="24時間後・72時間後の反応を取って記録する（1件 約$0.001）")
     a = ap.parse_args()
 
     load_env()
@@ -103,6 +145,8 @@ def main() -> int:
     posted_path = posts_dir / "posted.json"
     qpath = posts_dir / f"{today.isoformat()}.json"
     posted = load_posted(posted_path)
+    if a.metrics:
+        return collect_metrics(posted, now, xcfg.get("enabled", False) and xcfg.get("collect_metrics", True) and not a.dry_run)
     queue = get_queue(today, xcfg, posted, qpath)
 
     if a.show:
@@ -134,7 +178,8 @@ def main() -> int:
 
     text = target["text"]
     probs = check_post(text, banned)
-    if text_key(text) in recent_keys(posted, today):
+    key = target.get("base_key") or text_key(text)
+    if key in recent_keys(posted, today):
         probs.append("21日以内に同じ文面を投稿済み")
     sent_today = [p for p in posted if p["date"] == today.isoformat()]
     if len(sent_today) >= int(xcfg.get("max_posts_per_day", 3)):
@@ -170,7 +215,9 @@ def main() -> int:
     target["status"] = "posted"
     target["id"] = tid
     posted.append({"date": today.isoformat(), "slot": target["slot"], "id": tid,
-                   "key": text_key(text), "has_link": target["has_link"], "kind": target["kind"]})
+                   "key": key, "has_link": target["has_link"], "kind": target["kind"], "text": text,
+                   "features": xlearn.features(text, target["kind"], target["slot"],
+                                               target.get("topic", ""), target.get("ask", False))})
     qpath.write_text(json.dumps(queue, ensure_ascii=False, indent=1), encoding="utf-8")
     posted_path.write_text(json.dumps(posted[-500:], ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"投稿しました：https://x.com/i/web/status/{tid}")

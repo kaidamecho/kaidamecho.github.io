@@ -3,7 +3,6 @@
 使い方:
   python improve.py                  # reports/改善レポート_日付.md を作る
   python improve.py --demo           # デモのデータで試す
-  python improve.py --x-metrics 21   # 直近21件のXの反応も取る（X APIの読み取り料金がかかる：1件 約$0.005〜0.01）
 
 材料:
   1. 楽天アフィリエイトの成果CSV … 楽天アフィリエイトの「成果報告」画面からダウンロードして reports/rakuten/ に入れる
@@ -164,44 +163,38 @@ def section_signals(data_dir: Path) -> tuple[list[str], dict]:
 
 
 # ---------- 3. X ----------
-def section_x(x_metrics: int) -> tuple[list[str], dict]:
+def section_x() -> tuple[list[str], dict]:
+    """Xの反応。投稿の24時間後・72時間後に post_x.py --metrics が取った数字を読むだけ（ここでは料金はかからない）。"""
+    from rakuten_affi import xlearn
     posts_dir = ROOT / "data" / "posts"
-    pp = posts_dir / "posted.json"
+    pp, mp = posts_dir / "posted.json", posts_dir / "metrics.json"
     posted = json.loads(pp.read_text(encoding="utf-8")) if pp.exists() else []
-    mp = posts_dir / "metrics.json"
     metrics = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
     out = ["## 3. X の反応", ""]
-    if x_metrics and posted:
-        ids = [p["id"] for p in posted[-x_metrics:]]
-        try:
-            import post_x
-            from rakuten_affi.xpost import XClient
-            store = post_x.make_store()
-            got = XClient(store).metrics(ids) if store else {}
-            for k, v in got.items():
-                metrics[k] = {**v, "at": date.today().isoformat()}
-            mp.write_text(json.dumps(metrics, ensure_ascii=False, indent=1), encoding="utf-8")
-            out.append(f"{len(got)}件の反応を取りました。")
-        except Exception as e:  # 取れなくてもレポートは作る
-            out.append(f"反応を取れませんでした：{e}")
     since = (date.today() - timedelta(days=28)).isoformat()
     recent = [p for p in posted if p["date"] >= since]
-    out.append(f"直近4週の投稿：{len(recent)}件（" + "・".join(f"{k} {v}" for k, v in Counter(p.get('kind', '?') for p in recent).items()) + "）" if recent else "直近4週の投稿はまだありません。")
-    by = defaultdict(list)
-    for p in posted:
-        m = metrics.get(p["id"])
-        if m:
-            by[p.get("kind", "?")].append(m)
+    out.append(f"直近4週の投稿：{len(recent)}件（" + "・".join(f"{k} {v}" for k, v in Counter(p.get('kind', '?') for p in recent).items()) + "）"
+               if recent else "直近4週の投稿はまだありません。")
+    an = xlearn.analyze(posted, metrics)
     kinds = {}
-    if by:
-        out += ["", "| 種類 | 件数 | 表示（平均） | いいね（平均） | リンクのクリック等 |", "|---|---|---|---|---|"]
-        for k, ms in by.items():
-            imp = mean(m.get("impression_count", 0) for m in ms)
-            kinds[k] = imp
-            out.append(f"| {k} | {len(ms)} | {imp:,.0f} | {mean(m.get('like_count', 0) for m in ms):.1f} | "
-                       f"{mean(m.get('url_link_clicks', 0) or 0 for m in ms):.1f} |")
+    if not an["n"]:
+        out += ["反応の数字はまだありません（投稿の24時間後から自動で記録されます）。", ""]
+        return out, {"kinds": kinds, "recent": len(recent), "findings": []}
+    out.append(f"反応を取れた投稿：{an['n']}件。表示回数の中央値 {an['median']:,.0f}、反応率（いいね・返信・リポスト・保存 ÷ 表示）{an['engage_rate']:.1%}")
+    for f, vals in an["groups"].items():
+        if len(vals) < 2:
+            continue
+        out += ["", f"**{xlearn.FEATURE_NAMES[f]}別**", "", "| | 件数 | 表示（中央値） | 全体比 | 反応率 |", "|---|---|---|---|---|"]
+        for v, st in sorted(vals.items(), key=lambda kv: -kv[1]["lift"]):
+            out.append(f"| {xlearn._label(f, v)} | {st['n']} | {st['median']:,.0f} | {st['lift']:.2f}倍 | {st['engage']:.1%} |")
+        if f == "kind":
+            kinds = {v: st["median"] for v, st in vals.items()}
+    found = xlearn.findings(an)
+    out += ["", "**分かったこと**（各5件以上たまったものだけ）"]
+    out += [f"- {x}" for x in found] or ["- まだ件数が足りません。投稿を続けると出てきます"]
+    out += ["", "**表示が多かった投稿**"] + [f"- {b['date']} {b['slot']} {b['kind']}：{b['imp']:,}回「{b['text']}…」" for b in an["best"]]
     out.append("")
-    return out, {"kinds": kinds, "recent": len(recent)}
+    return out, {"kinds": kinds, "recent": len(recent), "findings": found}
 
 
 # ---------- 4. 季節とセール ----------
@@ -220,6 +213,8 @@ def section_season(today: date, niches: list[dict], cfg: dict) -> tuple[list[str
                 break
         if start is None:
             continue
+        # 「おせち {next_year}」の年は、その季節が始まる年に合わせる（12月のレポートなら福袋は翌年）
+        s = {**s, "keywords": [k.format(year=start.year, next_year=start.year + 1) for k in s["keywords"]]}
         in_season = today.month in s["months"]
         weeks = (start - today).days / 7
         if not in_season and weeks > s["lead_weeks"]:
@@ -235,15 +230,44 @@ def section_season(today: date, niches: list[dict], cfg: dict) -> tuple[list[str
     ev = [e for e in cfg.get("sale_events", []) if e.get("end", "") >= today.isoformat()]
     out += ["", "楽天のセール："]
     if ev:
-        out += [f"- {e['name']}：{e['start']} 〜 {e['end']}（公式ページで確認した日程か確かめる）" for e in ev]
+        out += [f"- {e['name']}：{e['start']} 〜 {e['end']}"
+                + ("" if e.get("confirmed") else "（**未確認**。公式ページで確かめて confirmed を true に。それまでサイトには出ません）")
+                for e in ev]
     else:
         out.append("- 予定が入っていません。楽天の公式ページで次のセール日程を確認して config.json に入れてください")
     out.append("")
     return out, todo
 
 
-def section_room(today: date) -> list[str]:
-    return ["## 5. 楽天ROOM（ランクの条件・毎月）", "",
+def room_switch(today: date, niches: list[dict]) -> list[str]:
+    """来月にコレクションの入れ替えが要るもの（季節が終わる・入れる先が変わる）。"""
+    from rakuten_affi.room import collection_name
+    nxt = date(today.year + today.month // 12, today.month % 12 + 1, 1)
+    moves: dict[tuple, list[str]] = {}
+    ends: list[str] = []
+    for n in niches:
+        if not n.get("room_collection") or not n.get("enabled", True):
+            continue
+        now, then = collection_name(n, today), collection_name(n, nxt)
+        m = n.get("season_months") or []
+        if now != then:
+            moves.setdefault((now, then), []).append(n["title"].replace("ランキング", "").strip())
+        elif m and today.month in m and nxt.month not in m and now not in ends:
+            ends.append(now)
+    out = [f"{nxt.month}月から「{then}」へ入れる（{'、'.join(ts)}）。「{now}」は締め切り後に新しい投稿を止める"
+           for (now, then), ts in moves.items()]
+    out += [f"「{c}」は{today.month}月で時期が終わる。{nxt.month}月からは新しい投稿を止め、コレクションは翌年用に残す" for c in ends]
+    return out
+
+
+def section_room(today: date, niches: list[dict] | None = None) -> list[str]:
+    from rakuten_affi.room import load_posted
+    posted = load_posted(ROOT / "data" / "room_posted.json")
+    sw = room_switch(today, niches or [])
+    head = ["## 5. 楽天ROOM", "", f"投稿済み：{len(posted)}件（data/room_posted.json）。下書きは毎日の data/posts/日付.txt に出ます。", ""]
+    if sw:
+        head += ["来月の入れ替え：", *[f"- {x}" for x in sw], ""]
+    return head + ["### ランクの条件（毎月）", "",
             "Bランク以上で報酬に+1%（Aは+2%、Sは+3%）が付くと紹介されています（条件は変わることがあるので公式で確認）。",
             f"{today.month}月にやること：",
             "- [ ] オリジナル写真（自分で撮った写真）で1件以上投稿",
@@ -270,7 +294,9 @@ def actions(res: dict, sig: dict, xinfo: dict, season_todo: list) -> list[str]:
         acts.append(f"報酬の{res['other_share']:.0%}が既存テーマ以外の商品から。売れている商品を見て新しいテーマを作る")
     for name, kws in season_todo[:2]:
         acts.append(f"「{name}」のテーマを作る（候補：{kws[0]}）")
-    if xinfo.get("kinds"):
+    if xinfo.get("findings"):   # 話題・問いかけの割合は post_x が自動で寄せる。時間帯は手で変える
+        acts.append("X：" + xinfo["findings"][0] + "。時間帯の差なら config.json の x.slots と post-x.yml の時刻を合わせて変える")
+    elif xinfo.get("kinds"):
         best = max(xinfo["kinds"], key=xinfo["kinds"].get)
         acts.append(f"Xは「{best}」の投稿の反応が一番。この種類の割合を増やす")
     return acts[:6]
@@ -279,7 +305,6 @@ def actions(res: dict, sig: dict, xinfo: dict, season_todo: list) -> list[str]:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--demo", action="store_true")
-    ap.add_argument("--x-metrics", type=int, default=0, help="直近N件のXの反応を取る（有料）")
     a = ap.parse_args()
     for s in (sys.stdout, sys.stderr):
         try:
@@ -296,14 +321,14 @@ def main():
 
     r_lines, res = section_results(niches)
     s_lines, sig = section_signals(data_dir)
-    x_lines, xinfo = section_x(a.x_metrics)
+    x_lines, xinfo = section_x()
     t_lines, todo = section_season(today, niches, cfg)
     acts = actions(res, sig, xinfo, todo)
 
     doc = [f"# 改善レポート {today.isoformat()}", "",
            "## 今週やること（上ほど効果が大きい見込み）", "",
            *[f"{i}. {t}" for i, t in enumerate(acts, 1)], "",
-           *r_lines, *s_lines, *x_lines, *t_lines, *section_room(today),
+           *r_lines, *s_lines, *x_lines, *t_lines, *section_room(today, niches),
            f"_作成：{datetime.now().strftime('%Y-%m-%d %H:%M')}。見込みの数字は推定です。_"]
     out = ROOT / "reports" / f"改善レポート_{today.isoformat()}.md"
     out.parent.mkdir(parents=True, exist_ok=True)

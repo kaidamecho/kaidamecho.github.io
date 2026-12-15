@@ -12,6 +12,7 @@ from .api import Item
 from .scoring import bayes_rating, short_name
 from .unitprice import UNITS, UnitPrice, unit_price
 from .earnings import promo_sort
+from .room import drafts as room_drafts
 
 e = html.escape
 LINK_ATTR = 'target="_blank" rel="nofollow sponsored noopener"'
@@ -177,6 +178,8 @@ def sparkline(history: list, w: int = 120, h: int = 30) -> str:
 def active_events(events: list[dict], now: datetime) -> list[str]:
     msgs = []
     for ev in events:
+        if not ev.get("confirmed"):   # 楽天の公式ページで確かめていない日程はサイトに出さない
+            continue
         try:
             s = datetime.strptime(ev["start"], "%Y-%m-%d %H:%M")
             t = datetime.strptime(ev["end"], "%Y-%m-%d %H:%M")
@@ -729,14 +732,6 @@ def _in_season(p: NichePage, month: int) -> bool:
     return month in m and len(m) < 12
 
 
-def _room_head(label: str, who: str) -> str:
-    lbl = label.replace("（総合1位）", "")
-    head = lbl + ("。" if lbl.endswith("これ") else "これ。")
-    if "人" in who:
-        return head + who.replace("人", "方", 1) + "におすすめ。"
-    return head + who + "。"
-
-
 # 人が書いたような口調にする：説明しすぎない、宣言しない、「〜です。〜です。」を続けない
 X_DEAL_TEMPLATES = [
     "{name}、いま{price}になってました。{why}{unit}\nレビュー{rev}件で★{avg}。ストックが切れそうな人はどうぞ\n{url}\n#PR",
@@ -799,11 +794,9 @@ def x_candidates(pages: list[NichePage], deals: list, site: dict, today: date) -
     return out
 
 
-def sns_drafts(pages: list[NichePage], deals: list, site: dict, today: date) -> str:
+def sns_drafts(pages: list[NichePage], deals: list, site: dict, today: date, posted: list | None = None) -> str:
     """X と楽天ROOM の投稿下書き。Xは post_x.py が予定表（日付.json）に沿って自動投稿する。
     楽天ROOMは公式の投稿手段がないため、この下書きを見て人が投稿する。"""
-    seed = today.toordinal()
-    month = today.month
     out = [f"# 投稿下書き {today.isoformat()}",
            "# Xは自動投稿（予定は 日付.json）。ここに載っているXの文は確認用・手動投稿用",
            "# ルール：#PR は消さない／同じ文面の連投はしない／ROOMは朝・昼・夜に分けて投稿", ""]
@@ -811,35 +804,9 @@ def sns_drafts(pages: list[NichePage], deals: list, site: dict, today: date) -> 
     out += ["■ X（候補）", ""]
     for c in x_candidates(pages, deals, site, today):
         out += [c["text"], "-" * 20]
-    season = [p for p in pages if p.ranked and _in_season(p, month)] or [p for p in pages if p.ranked]
 
-    # ---- 楽天ROOM ----
-    out += ["", "■ 楽天ROOM（商品ページの「ROOMに投稿」から。1日5〜10件を時間を分けて）",
-            "# #オリジナル写真 は自分で撮った写真を使う時だけ付ける", ""]
-    rooms = season + [p for p in pages if p not in season and p.ranked]
-    picked = rooms[:3] if len(rooms) <= 3 else [rooms[(seed + k) % len(rooms)] for k in range(3)]
-    slots = ["朝", "昼", "夜"]
-    uniq = [q for i, q in enumerate(picked) if all(q is not x for x in picked[:i])]
-    for k, p in enumerate(uniq):
-        an = analyze(p.ranked, "ふるさと納税" in p.niche.get("category", ""))
-        kw = [t for t in p.niche["keyword"].split() if not t.isdigit() and t not in ("送料無料",)][:2]
-        tags = " ".join(f"#{t}" for t in dict.fromkeys([*kw, p.niche["category"].replace(" ", ""), "楽天ROOM"]))
-        out.append(f"【{slots[k % 3]}】コレクション名：{p.niche['title'].replace('ランキング', '').strip()}")
-        for label, r in an["picks"]:
-            it = r.item
-            ws = an["who"][id(r)]
-            price_w = [w for w in ws if "安く" in w]
-            other_w = [w for w in ws if "安く" not in w]
-            who = (price_w or ws)[0] if "安さ" in label else (other_w or ws)[0]
-            con = an["cons"][id(r)][0]
-            ship = "・送料無料" if it.postage_free else ""
-            out += [f"商品：{it.url}",
-                    "コメント：",
-                    _room_head(label, who),
-                    f"レビュー{it.review_count:,}件・★{it.review_average:.2f}{ship}",
-                    f"注意点：{con}",
-                    tags, ""]
-        out.append("-" * 20)
+    # ---- 楽天ROOM ----（下書きの作り方は room.py）
+    out += [""] + room_drafts(pages, today, posted or [])
     return "\n".join(out)
 
 

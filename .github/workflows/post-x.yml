@@ -2,6 +2,7 @@
 # Settings > Secrets に X_CLIENT_ID / X_CLIENT_SECRET / X_TOKEN_KEY を登録するまでは何もしない。
 # 投稿のたびにトークンが更新されるので、暗号化した data/x_token.enc もコミットする。
 # 実際に投稿するのは config.json の x.enabled が true のときだけ。
+# 投稿のあと、24時間・72時間たった投稿の反応（表示回数など）を取って data/posts/metrics.json に残す。
 name: post-x
 on:
   schedule:
@@ -27,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
       - if: env.HAS_KEYS == 'true'
-        run: python post_x.py
+        run: python post_x.py && python post_x.py --metrics
         env:
           X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
           X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}

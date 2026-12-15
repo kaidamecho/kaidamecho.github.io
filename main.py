@@ -19,12 +19,14 @@ from pathlib import Path
 from rakuten_affi.api import RakutenAPIError, RakutenClient
 from rakuten_affi.demo import demo_items
 from rakuten_affi.scoring import rank
+from rakuten_affi.room import load_posted as load_room_posted
 from rakuten_affi.site import NichePage, RankedItem, SiteBuilder, dump_json, sns_drafts, x_candidates
 from rakuten_affi.xpost import build_queue
 from rakuten_affi.earnings import theme_signals
 from rakuten_affi.store import Store
 
 ROOT = Path(__file__).resolve().parent
+ROOM_LEDGER = ROOT / "data" / "room_posted.json"   # 楽天ROOMに投稿済みの商品（下書きで二度出さない）
 
 
 def load_env(path: Path):
@@ -150,7 +152,7 @@ def main():
 
     (data_dir / "posts").mkdir(parents=True, exist_ok=True)
     (data_dir / "posts" / f"{today.isoformat()}.txt").write_text(
-        sns_drafts(pages, deals, cfg["site"], today), encoding="utf-8")
+        sns_drafts(pages, deals, cfg["site"], today, load_room_posted(ROOM_LEDGER)), encoding="utf-8")
     dump_json(pages, data_dir / "latest.json")
     sig_dir = data_dir / "signals"
     sig_dir.mkdir(parents=True, exist_ok=True)
@@ -165,7 +167,7 @@ def main():
     if not started:
         posted = post_x.load_posted(data_dir / "posts" / "posted.json")
         cands = [c for c in x_candidates(pages, deals, cfg["site"], today) if not c.get("draft_only")]
-        queue = build_queue(today, cfg.get("x", {}), cands, post_x.load_tips(today),
+        queue = build_queue(today, cfg.get("x", {}), cands, post_x.tip_items(today, posted),
                             post_x.recent_keys(posted, today))
         qpath.write_text(json.dumps(queue, ensure_ascii=False, indent=1), encoding="utf-8")
 

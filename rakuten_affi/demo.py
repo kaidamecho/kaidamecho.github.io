@@ -31,6 +31,8 @@ def _demo_qty(unit: str | None, rnd: random.Random) -> str:
         return rnd.choice(["500g", "1kg", "1.5kg(500g×3)", "2kg", "5kg", "10kg(5kg×2袋)"])
     if unit == "枚":
         return f"{rnd.choice([44, 56, 64, 76])}枚×{rnd.choice([3, 4])}パック"
+    if unit == "個":
+        return f"{rnd.choice([10, 30])}個入×{rnd.choice([4, 8, 24])}袋"
     return ""
 
 

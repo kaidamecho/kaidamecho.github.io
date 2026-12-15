@@ -63,7 +63,7 @@ def text_key(text: str) -> str:
 
 # ---------------------------------------------------------------- 予定表
 
-def build_queue(today: date, xcfg: dict, candidates: list[dict], tips: list[str],
+def build_queue(today: date, xcfg: dict, candidates: list[dict], tips: list,
                 recent_keys: set[str]) -> list[dict]:
     """その日の投稿予定を作る。candidates は site.x_candidates() の結果（リンク付き・リンクなし）。
     慣らし期間（warmup_until まで）はリンクなしの役立ち投稿だけにする。"""
@@ -75,7 +75,11 @@ def build_queue(today: date, xcfg: dict, candidates: list[dict], tips: list[str]
         slots = slots[-int(xcfg.get("warmup_posts_per_day", 1)):]
 
     # 役立ち投稿は x_tips.json の上から順（期限つきのものが先）。最近出したものは飛ばす
-    tip_iter = iter([t for t in tips if text_key(t) not in recent_keys])
+    # tips は文字列か {"text", "topic", "ask"}（xlearn で並べ替え・問いかけの有無を決めたもの）
+    tips = [t if isinstance(t, dict) else {"text": t} for t in tips]
+    tip_iter = iter([t for t in tips if (t.get("base_key") or text_key(t["text"])) not in recent_keys])
+    if max_link <= 0:   # 本文にリンクを入れない設定：リンク付きの候補はURLを外して、プロフィールへ案内する
+        candidates = [dict(c, has_link=False, text=_unlink(c["text"])) if c["has_link"] else c for c in candidates]
     links = [c for c in candidates if c["has_link"] and text_key(c["text"]) not in recent_keys]
     nolinks = [c for c in candidates if not c["has_link"] and text_key(c["text"]) not in recent_keys]
 
@@ -93,9 +97,16 @@ def build_queue(today: date, xcfg: dict, candidates: list[dict], tips: list[str]
             t = next(tip_iter, None)
             if t is None:
                 continue
-            item = {"kind": "tip", "text": t, "has_link": False}
+            item = {"kind": "tip", "has_link": False, **t}
         plan.append({"slot": slot, **item, "status": "pending"})
     return plan
+
+
+def _unlink(text: str) -> str:
+    t = re.sub(r"\n?" + URL_RE.pattern, "", text).rstrip()
+    lines = t.split("\n")
+    tail = lines.pop() if lines and lines[-1].strip() == "#PR" else ""
+    return "\n".join([*lines, "比較表はプロフィールのリンクから", tail]).rstrip()
 
 
 # ---------------------------------------------------------------- 認証（OAuth 2.0 ユーザー認証）
@@ -216,12 +227,19 @@ class XClient:
         return res["data"]["id"]
 
     def metrics(self, ids: list[str]) -> dict:
-        """投稿の表示回数・いいね等（public_metrics）。読み取りにも料金がかかるので件数を絞って呼ぶ。"""
+        """投稿の表示回数・いいね・返信・リンクのクリック等。自分の投稿の読み取りは1件 約$0.001（2026年の料金表）。"""
         out = {}
         tok = self.store.access_token()
+        fields = "public_metrics,non_public_metrics"   # non_public（リンクのクリック等）は自分の30日以内の投稿だけ
         for k in range(0, len(ids), 100):
-            q = urllib.parse.urlencode({"ids": ",".join(ids[k:k + 100]), "tweet.fields": "public_metrics"})
-            res = _request(f"https://api.x.com/2/tweets?{q}", headers={"Authorization": f"Bearer {tok}"})
+            chunk = ",".join(ids[k:k + 100])
+            try:
+                res = _request(f"https://api.x.com/2/tweets?{urllib.parse.urlencode({'ids': chunk, 'tweet.fields': fields})}",
+                               headers={"Authorization": f"Bearer {tok}"})
+            except Exception:
+                fields = "public_metrics"
+                res = _request(f"https://api.x.com/2/tweets?{urllib.parse.urlencode({'ids': chunk, 'tweet.fields': fields})}",
+                               headers={"Authorization": f"Bearer {tok}"})
             for t in res.get("data", []):
-                out[t["id"]] = t.get("public_metrics", {})
+                out[t["id"]] = {**t.get("public_metrics", {}), **t.get("non_public_metrics", {})}
         return out

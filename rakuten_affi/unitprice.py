@@ -1,4 +1,4 @@
-"""商品名から量を読み取り、1単位あたりの値段（1mあたり・1Lあたり・1kgあたり・1枚あたり）を出す。
+"""商品名から量を読み取り、1単位あたりの値段（1mあたり・1Lあたり・1kgあたり・1枚あたり・1個あたり）を出す。
 
 商品名は店ごとに書き方がばらばらなので、読み取れたときだけ値を返し、迷ったら None を返す
 （間違った単価を出すより、出さないほうがよい）。表示するときは「商品名から計算」と必ず添える。
@@ -15,6 +15,7 @@ UNITS = {
     "L":  {"label": "1Lあたり",  "code": "LTR", "range": (10, 1000)},
     "kg": {"label": "1kgあたり", "code": "KGM", "range": (100, 60000)},
     "枚": {"label": "1枚あたり", "code": "H87", "range": (5, 150)},
+    "個": {"label": "1個あたり", "code": "H87", "range": (5, 300)},   # カイロなど
 }
 
 _NUM = r"(\d+(?:\.\d+)?)"
@@ -27,7 +28,7 @@ _ROLLS = re.compile(r"(?<![\d.])(\d+)\s*(?:ロール|r(?![a-z]))")
 
 @dataclass
 class UnitPrice:
-    unit: str          # m / L / kg / 枚
+    unit: str          # m / L / kg / 枚 / 個
     amount: float      # 合計の量（例：300.0 m）
     price: float       # 1単位あたりの値段（円）
 
@@ -68,8 +69,8 @@ def _bases(s: str, unit: str) -> list[tuple[int, float]]:
             out.append((m.start(), float(m.group(1))))
         for m in re.finditer(r"(?<![\d.])" + _NUM + r"\s*g(?![a-z])", s):
             out.append((m.start(), float(m.group(1)) / 1000))
-    elif unit == "枚":
-        for m in re.finditer(r"(?<![\d.])(\d+)\s*枚", s):
+    elif unit in ("枚", "個"):
+        for m in re.finditer(r"(?<![\d.])(\d+)\s*" + unit, s):
             out.append((m.start(), float(m.group(1))))
     return sorted(out)
 
