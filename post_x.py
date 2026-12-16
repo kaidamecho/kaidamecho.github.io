@@ -59,7 +59,8 @@ def tip_items(today: date, posted: list[dict] | None = None, metrics: dict | Non
     an = xlearn.analyze(posted or [], metrics if metrics is not None else load_metrics())
     ask = xlearn.use_ask(an, today)
     return [{"text": xlearn.with_ask(t, ask), "topic": t.get("topic", "その他"),
-             "ask": bool(ask and t.get("ask")), "base_key": text_key(t["text"])}
+             "ask": bool(ask and t.get("ask")),
+             "base_key": t.get("id") or text_key(t["text"])}   # id は書き直しても変わらない連投防止の目印
             for t in xlearn.order_tips(load_tips(today), an)]
 
 

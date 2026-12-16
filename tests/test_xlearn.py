@@ -94,6 +94,15 @@ class QueueTest(unittest.TestCase):
         items = post_x.tip_items(date(2027, 1, 5), [], {})
         self.assertTrue(items and all('base_key' in i for i in items))
 
+    def test_tip_id_survives_rewrite(self):
+        # 書き直した豆知識も、id があれば前と同じ連投防止の目印になる
+        tips = json.loads((ROOT / 'x_tips.json').read_text(encoding='utf-8'))['tips']
+        ids = [t['id'] for t in tips if 'id' in t]
+        self.assertEqual(len(ids), len(set(ids)))
+        keys = {i['base_key'] for i in post_x.tip_items(date(2027, 1, 5), [], {})}
+        self.assertTrue(keys <= set(ids) | {text_key(t['text']) for t in tips})
+        self.assertTrue(keys & set(ids))
+
 
 if __name__ == '__main__':
     unittest.main()
