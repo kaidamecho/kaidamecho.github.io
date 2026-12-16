@@ -264,7 +264,7 @@ def section_room(today: date, niches: list[dict] | None = None) -> list[str]:
     from rakuten_affi.room import load_posted
     posted = load_posted(ROOT / "data" / "room_posted.json")
     sw = room_switch(today, niches or [])
-    head = ["## 5. 楽天ROOM", "", f"投稿済み：{len(posted)}件（data/room_posted.json）。下書きは毎日の data/posts/日付.txt に出ます。", ""]
+    head = ["## 5. 楽天ROOM", "", f"投稿済み：{sum(1 for x in posted if not x.get('deleted'))}件（削除済み{sum(1 for x in posted if x.get('deleted'))}件は別。data/room_posted.json）。下書きは毎日の data/posts/日付.txt に出ます。", ""]
     if sw:
         head += ["来月の入れ替え：", *[f"- {x}" for x in sw], ""]
     return head + ["### ランクの条件（毎月）", "",

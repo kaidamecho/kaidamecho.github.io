@@ -145,7 +145,7 @@ def drafts(pages: list, today: date, posted: list[dict], limit: int = 5) -> list
     have = {p.get("collection") for p in posted}
     picks = pick(pages, today, keys, limit)
     out = ["■ 楽天ROOM（商品ページの「ROOMに投稿」から。朝・昼・夜に分けて）",
-           f"# 投稿済み{len(posted)}件（商品を特定できた{len(keys)}件は候補から除外）。投稿したら data/room_posted.json に追記する",
+           f"# 投稿済み{sum(1 for x in posted if not x.get('deleted'))}件（削除済みも含め、商品を特定できた{len(keys)}件は候補から除外）。投稿したら data/room_posted.json に追記する",
            "# 数字は投稿の直前に商品ページで確かめる。価格・寄附額は本文に書かない", ""]
     if not picks:
         return out + ["（今日の候補はありません）", ""]
