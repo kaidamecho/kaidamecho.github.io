@@ -31,5 +31,22 @@
    "has_link": false,
    "length": "長い"
   }
+ },
+ {
+  "date": "2026-12-17",
+  "slot": "20:30",
+  "id": "2133533987184222259",
+  "key": "688b0a776c808f59",
+  "has_link": false,
+  "kind": "tip",
+  "text": "★4.8(12件)と★4.4(3,000件)。\nかいだめ係は後者を信じるタイプです。\n\n12件の平均は、数人の気分で動く。",
+  "features": {
+   "kind": "tip",
+   "slot": "20:30",
+   "topic": "レビューの見方",
+   "ask": false,
+   "has_link": false,
+   "length": "短い"
+  }
  }
 ]
