@@ -48,5 +48,22 @@
    "has_link": false,
    "length": "短い"
   }
+ },
+ {
+  "date": "2026-12-18",
+  "slot": "20:30",
+  "id": "2133896466829828600",
+  "key": "b36d224fc118c99c",
+  "has_link": false,
+  "kind": "tip",
+  "text": "「◯%OFF」の◯より、元の値段のほうが気になる性格です。\n\nセール前の値段をメモしておくと、割引の正体が見える。\nセール前にやっていること、何かあります？",
+  "features": {
+   "kind": "tip",
+   "slot": "20:30",
+   "topic": "セール",
+   "ask": true,
+   "has_link": false,
+   "length": "ふつう"
+  }
  }
 ]
