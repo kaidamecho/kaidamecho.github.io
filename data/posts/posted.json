@@ -65,5 +65,22 @@
    "has_link": false,
    "length": "ふつう"
   }
+ },
+ {
+  "date": "2026-12-19",
+  "slot": "20:30",
+  "id": "2134256746453401740",
+  "key": "128f70ed85e110a2",
+  "has_link": false,
+  "kind": "tip",
+  "text": "まとめ買いの敵は、値段より置き場所。\n\n入る場所を決めずに買ったティッシュは、だいたい廊下に住みつく。",
+  "features": {
+   "kind": "tip",
+   "slot": "20:30",
+   "topic": "置き場所・ストック",
+   "ask": false,
+   "has_link": false,
+   "length": "短い"
+  }
  }
 ]
