@@ -99,5 +99,22 @@
    "has_link": false,
    "length": "長い"
   }
+ },
+ {
+  "date": "2026-12-21",
+  "slot": "20:30",
+  "id": "2134985478386651172",
+  "key": "b3d61ffdba381bdf",
+  "has_link": false,
+  "kind": "tip",
+  "text": "水の2L×6本と500ml×24本。どちらも同じ12L。\nでも500mlは、ボトルとキャップの数が4倍。1Lあたりにすると、だいたい500mlのほうが高くなる。\n\n家で飲む分は2L、持ち歩く分だけ500ml。水にも適材適所。",
+  "features": {
+   "kind": "tip",
+   "slot": "20:30",
+   "topic": "単価の比べ方",
+   "ask": false,
+   "has_link": false,
+   "length": "ふつう"
+  }
  }
 ]
