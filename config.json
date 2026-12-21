@@ -48,7 +48,7 @@
     ],
     "max_posts_per_day": 3,
     "max_link_posts_per_day": 0,
-    "warmup_until": "2026-12-27",
+    "warmup_until": "2026-12-21",
     "warmup_posts_per_day": 1,
     "banned_words": [
       "絶対",
