@@ -208,6 +208,11 @@ def jsonld(obj) -> str:
 
 
 class SiteBuilder:
+    # 手作りページ（handmade.py）では差し替える
+    NAV = [('index.html', '商品比較一覧'), ('deals.html', '今日の値下がり'), ('about.html', 'このサイトについて')]
+    FOOT_LINKS = '　<a href="llms.txt">llms.txt</a>'
+    HAS_MD = True
+
     def __init__(self, cfg: dict, out_dir: Path, today: date, demo: bool = False):
         self.cfg = cfg
         self.demo = demo
@@ -250,7 +255,7 @@ class SiteBuilder:
         canonical = f"{self.base}/{path}"
         notes = active_events(self.cfg.get("sale_events", []), self.now)
         notice = "".join(f'<div class="notice"><b>お知らせ</b>{e(m)}</div>' for m in notes)
-        md = path.replace(".html", ".md") if path and path not in ("about.html",) else ""
+        md = path.replace(".html", ".md") if self.HAS_MD and path and path not in ("about.html",) else ""
         alt = f'<link rel="alternate" type="text/markdown" href="{e(md)}">' if md else ""
         lds = "".join(jsonld(x) for x in (ld or []))
         robots = '<meta name="robots" content="noindex,nofollow">' if self.demo else ''
@@ -260,8 +265,7 @@ class SiteBuilder:
             notice = ''
         elif self.demo and path in ('index.html', 'about.html'):
             notice = '<p class="demo-note">デモ表示：架空の商品・価格・レビューを使用しています。</p>' + notice
-        nav_items = [('index.html', '商品比較一覧'), ('deals.html', '今日の値下がり'), ('about.html', 'このサイトについて')]
-        nav = ''.join(f'<a href="{rel}"' + (' aria-current="page"' if rel == path else '') + f'>{label}</a>' for rel, label in nav_items)
+        nav = ''.join(f'<a href="{rel}"' + (' aria-current="page"' if rel == path else '') + f'>{label}</a>' for rel, label in self.NAV)
         return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">{robots}
@@ -284,7 +288,7 @@ class SiteBuilder:
 {body}
 </main>
 <footer class="site-f"><div class="wrap">
-<div>© {self.today.year} {e(name)}　<a href="about.html">運営者情報・広告ポリシー</a>　<a href="llms.txt">llms.txt</a></div>
+<div>© {self.today.year} {e(name)}　<a href="about.html">運営者情報・広告ポリシー</a>{self.FOOT_LINKS}</div>
 <div>当サイトは楽天アフィリエイトを利用しています。</div>
 </div></footer>
 </body></html>"""
