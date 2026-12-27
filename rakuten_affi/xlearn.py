@@ -143,13 +143,15 @@ def topic_scores(an: dict) -> dict[str, float]:
 
 
 def order_tips(tips: list[dict], an: dict) -> list[dict]:
-    """期限つき（季節もの）はそのまま先頭。ほかは話題の点数の高い順（同点は元の順）。"""
+    """first の付いたものを番号順に最初、次に期限つき（季節もの）。ほかは話題の点数の高い順（同点は元の順）。"""
     sc = topic_scores(an)
     untried = 1.0 + 0.3   # まだ一度も出していない話題の点数
+    first = sorted((t for t in tips if t.get("first")), key=lambda t: t["first"])
+    tips = [t for t in tips if not t.get("first")]
     dated = [t for t in tips if t.get("until")]
     rest = [t for t in tips if not t.get("until")]
     rest = sorted(rest, key=lambda t: -sc.get(t.get("topic", "その他"), untried))
-    return dated + rest
+    return first + dated + rest
 
 
 def use_ask(an: dict, today: date) -> bool:

@@ -70,6 +70,11 @@ class LearnTest(unittest.TestCase):
         self.assertLess(order.index('b'), order.index('a'))
         self.assertLess(order.index('c'), order.index('a'))   # まだ試していない話題は弱い話題より先
 
+    def test_first_comes_before_dated(self):
+        tips = [{'text': 'a'}, {'text': 'b', 'until': '2026-12-31'}, {'text': 'c', 'first': 2, 'until': '2027-01-10'},
+                {'text': 'd', 'first': 1}]
+        self.assertEqual([t['text'] for t in xlearn.order_tips(tips, {})], ['d', 'c', 'b', 'a'])
+
 
 class QueueTest(unittest.TestCase):
     def test_links_removed_when_not_allowed(self):
