@@ -6,9 +6,7 @@
 name: post-x
 on:
   schedule:
-    - cron: "45 22 * * *"   # 07:45 JST（GitHubの都合で数分〜数十分遅れることがある）
-    - cron: "25 3 * * *"    # 12:25 JST
-    - cron: "35 11 * * *"   # 20:35 JST
+    - cron: "35 11 * * *"   # 20:35 JST（1日1本。GitHubの都合で数分〜数十分遅れることがある）
   workflow_dispatch:
 permissions:
   contents: write
