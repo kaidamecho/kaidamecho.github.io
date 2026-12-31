@@ -301,15 +301,15 @@
  },
  "2137522500347335150": {
   "bookmark_count": 0,
-  "impression_count": 0,
+  "impression_count": 1,
   "like_count": 0,
   "quote_count": 0,
   "reply_count": 0,
   "retweet_count": 0,
   "engagements": 0,
   "user_profile_clicks": 0,
-  "at": "2026-12-29",
-  "age_h": 25
+  "at": "2026-12-31",
+  "age_h": 73
  },
  "2137883791049851160": {
   "bookmark_count": 0,
@@ -321,6 +321,18 @@
   "engagements": 0,
   "user_profile_clicks": 0,
   "at": "2026-12-30",
+  "age_h": 25
+ },
+ "2138245237831008304": {
+  "bookmark_count": 0,
+  "impression_count": 2,
+  "like_count": 0,
+  "quote_count": 0,
+  "reply_count": 0,
+  "retweet_count": 0,
+  "engagements": 0,
+  "user_profile_clicks": 0,
+  "at": "2026-12-31",
   "age_h": 25
  }
 }
